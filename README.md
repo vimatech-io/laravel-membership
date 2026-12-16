@@ -168,7 +168,7 @@ enum OrganizationRole: string implements MembershipRole
 }
 ```
 
-You can also use plain strings: enums are optional.
+You can also use plain strings: enums are optional. A plain string role is ranked with the levels in `membership.roles`. When a comparison involves a `MembershipRole` enum, both sides are ranked with that enum's `level()`, and a stored role that is not a case of the enum is refused with `UnsupportedRoleHierarchyException`.
 
 ### Add a member
 
@@ -180,19 +180,42 @@ $organization->addMember($user, OrganizationRole::Member, metadata: ['source' =>
 
 // With invited_by
 $organization->addMember($user, OrganizationRole::Member, invitedBy: $currentUser);
+
+// On behalf of an actor, checked when prevent_role_escalation is enabled (see Guards)
+$organization->addMember($user, OrganizationRole::Member, actor: $currentUser);
 ```
+
+With soft deletes enabled, adding a member whose membership was removed restores that row with the new role, `joined_at`, inviter and metadata.
+
+With `'allow_multiple_owners' => false`, adding a member with an owner role, or changing a member's role to one, throws `CannotAddMultipleOwnersException` when the entity already has an owner. The default is `true`.
 
 ### Remove a member
 
 ```php
 $organization->removeMember($user);
+$organization->removeMember($user, actor: $currentUser);
 ```
 
 ### Update a role
 
 ```php
 $organization->updateMemberRole($user, OrganizationRole::Admin);
+$organization->updateMemberRole($user, OrganizationRole::Admin, actor: $currentUser);
 ```
+
+### Transfer ownership
+
+```php
+use Vimatech\Membership\Actions\TransferOwnership;
+
+app(TransferOwnership::class)->execute($organization, $newOwner, actor: $currentUser);
+```
+
+The new owner must already be a member. They get the first role of `membership.owner_roles`, and every other owner is demoted to the first role of `membership.admin_roles` that is not an owner role (`admin` with the default configuration). Transferring to a co-owner makes them the sole owner.
+
+`CannotTransferOwnershipException` is thrown, before anything is written, when the new owner is already the only owner, when `membership.owner_roles` is empty, or when `membership.admin_roles` has no role outside `membership.owner_roles`. `MembershipNotFoundException` is thrown when the new owner is not a member.
+
+The transfer does not check the actor against the role hierarchy: authorize the call before making it.
 
 ### Check membership
 
@@ -208,6 +231,8 @@ $user->hasRole($organization, OrganizationRole::Admin);
 $user->hasAnyRole($organization, [OrganizationRole::Admin, OrganizationRole::Owner]);
 $user->hasRoleAtLeast($organization, OrganizationRole::Member);
 ```
+
+These lookups are cached for the rest of the request (or queue job) and cleared when it ends. Writing a `Membership` model (create, update, delete, restore, force delete) clears its entry. A bulk update or delete through the query builder fires no model event and does not: call `app(\Vimatech\Membership\Queries\FindMembership::class)->flush()` after one.
 
 ### Query members
 
@@ -342,8 +367,11 @@ The following events are dispatched:
 | `MemberAdded` | After a member is added |
 | `MemberRemoved` | After a member is removed |
 | `MemberRoleUpdated` | After a member's role is changed |
+| `OwnershipTransferred` | After ownership is transferred, once per demoted owner |
 
-Each event contains the `Membership` instance and an optional `$actor`.
+`MemberAdded`, `MemberRemoved` and `MemberRoleUpdated` carry the `Membership` and the optional `$actor`; `MemberRoleUpdated` also carries `$oldRole` and `$newRole`. `OwnershipTransferred` carries `$previousOwnerMembership`, `$newOwnerMembership` and `$actor`. When the entity had no owner, `$previousOwnerMembership` is the new owner's membership.
+
+Events are dispatched once the database transaction commits, including a transaction your code opened around the call. If that transaction rolls back, they are not dispatched. A listener therefore cannot cancel the change by throwing.
 
 ## Guards
 
@@ -358,7 +386,15 @@ Guards are configurable protections in `config/membership.php`:
 ],
 ```
 
-When `prevent_self_demotion` or `prevent_role_escalation` are enabled, pass an `$actor`:
+`prevent_self_demotion` refuses a role change that lowers the actor's own role.
+
+`prevent_role_escalation` refuses, with `RoleEscalationException`:
+
+- any addition, role change or removal on behalf of an actor who is not a member of the entity;
+- adding a member, or changing a member's role, to a role above the actor's;
+- changing the role of, or removing, a member whose current role is above the actor's. An actor acting on their own membership is not compared with it.
+
+Both guards check the `$actor` you pass. **Without an `$actor`, neither guard runs**: the call is treated as a system operation (a seeder, a console command, a job) and is allowed. Pass the user making the request whenever there is one:
 
 ```php
 $organization->updateMemberRole(
@@ -367,6 +403,8 @@ $organization->updateMemberRole(
     actor: $currentUser,
 );
 ```
+
+`prevent_removing_last_owner` and `prevent_removing_last_admin` count the remaining owners or admins inside the same transaction as the change, with the rows locked for update, so two concurrent removals cannot both pass.
 
 ## Configuration
 
@@ -382,7 +420,8 @@ return [
         'memberships' => 'memberships',
     ],
 
-    // Fallback role levels (used when roles are plain strings)
+    // Levels of string roles. A comparison involving a MembershipRole enum
+    // ranks both sides with the enum's level() instead.
     'roles' => [
         'owner' => 100,
         'admin' => 50,
@@ -391,6 +430,9 @@ return [
 
     'owner_roles' => ['owner'],
     'admin_roles' => ['owner', 'admin'],
+
+    // false refuses a second owner on addMember() and updateMemberRole()
+    'allow_multiple_owners' => true,
 
     'guards' => [
         'prevent_removing_last_owner' => true,
@@ -436,6 +478,8 @@ $membership = Membership::withoutGlobalScopes()->forMember($user)->first();
 $membership->restore();             // restores the membership
 $membership->forceDelete();         // permanently deletes
 $membership->trashed();             // true if soft deleted
+
+$organization->addMember($user, 'member'); // restores the soft-deleted row
 ```
 
 ## Philosophy
@@ -489,4 +533,4 @@ The MIT License (MIT). Please see [License File](LICENSE) for more information.
 ## Credits
 
 Built and maintained by [Vimatech](https://vimatech.io).
-Created by [Adel Zemzemi](https://adelzemzemi.com/?utm_source=github&utm_medium=package&utm_campaign=laravel-membership), Laravel SaaS architect.
+Created by [Adel Zemzemi](https://adelzemzemi.com/?utm_source=github&utm_medium=package&utm_campaign=laravel-membership), Senior Laravel Consultant for SaaS.
