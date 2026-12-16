@@ -27,6 +27,8 @@ final class EnsureNotLastOwner
             ->where('membershipable_type', $membership->membershipable_type)
             ->where('membershipable_id', $membership->membershipable_id)
             ->whereIn('role', $ownerRoles)
+            ->lockForUpdate()
+            ->pluck($membership->getKeyName())
             ->count();
 
         if ($ownerCount <= 1) {

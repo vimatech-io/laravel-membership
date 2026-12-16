@@ -27,6 +27,8 @@ final class EnsureNotLastAdmin
             ->where('membershipable_type', $membership->membershipable_type)
             ->where('membershipable_id', $membership->membershipable_id)
             ->whereIn('role', $adminRoles)
+            ->lockForUpdate()
+            ->pluck($membership->getKeyName())
             ->count();
 
         if ($adminCount <= 1) {

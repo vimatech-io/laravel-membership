@@ -6,7 +6,6 @@ namespace Vimatech\Membership\Actions;
 
 use BackedEnum;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\DB;
 use Vimatech\Membership\Events\MemberAdded;
 use Vimatech\Membership\Exceptions\AlreadyMemberException;
 use Vimatech\Membership\Models\Membership;
@@ -32,20 +31,19 @@ final class AddMember
     ): Membership {
         $model = config('membership.models.membership', Membership::class);
 
-        $exists = $model::query()
-            ->forMember($member)
-            ->forMembershipable($membershipable)
-            ->exists();
+        return (new $model)->getConnection()->transaction(function () use ($model, $membershipable, $member, $role, $invitedBy, $metadata, $actor) {
+            $exists = $model::query()
+                ->forMember($member)
+                ->forMembershipable($membershipable)
+                ->lockForUpdate()
+                ->exists();
 
-        if ($exists) {
-            throw new AlreadyMemberException;
-        }
+            if ($exists) {
+                throw new AlreadyMemberException;
+            }
 
-        $this->ensureActorOutranks->canAdd($membershipable, $role, $actor);
+            $this->ensureActorOutranks->canAdd($membershipable, $role, $actor);
 
-        DB::beginTransaction();
-
-        try {
             $membership = $model::create([
                 'member_type' => $member->getMorphClass(),
                 'member_id' => $member->getKey(),
@@ -60,13 +58,7 @@ final class AddMember
 
             MemberAdded::dispatch($membership, $actor);
 
-            DB::commit();
-        } catch (\Throwable $e) {
-            DB::rollBack();
-
-            throw $e;
-        }
-
-        return $membership;
+            return $membership;
+        });
     }
 }

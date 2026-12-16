@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Vimatech\Membership\Actions;
 
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\DB;
 use Vimatech\Membership\Events\MemberRemoved;
 use Vimatech\Membership\Exceptions\MembershipNotFoundException;
 use Vimatech\Membership\Models\Membership;
@@ -25,33 +24,22 @@ final class RemoveMember
     ): bool {
         $model = config('membership.models.membership', Membership::class);
 
-        $membership = $model::query()
-            ->forMember($member)
-            ->forMembershipable($membershipable)
-            ->first();
+        return (new $model)->getConnection()->transaction(function () use ($model, $membershipable, $member, $actor) {
+            $membership = $model::query()
+                ->forMember($member)
+                ->forMembershipable($membershipable)
+                ->lockForUpdate()
+                ->first() ?? throw new MembershipNotFoundException;
 
-        if (! $membership) {
-            throw new MembershipNotFoundException;
-        }
+            $this->ensureActorOutranks->canRemove($membership, $actor);
+            $this->ensureNotLastOwner->execute($membership);
+            $this->ensureNotLastAdmin->execute($membership);
 
-        $this->ensureActorOutranks->canRemove($membership, $actor);
-        $this->ensureNotLastOwner->execute($membership);
-        $this->ensureNotLastAdmin->execute($membership);
-
-        DB::beginTransaction();
-
-        try {
-            $deleted = $membership->delete();
+            $deleted = (bool) $membership->delete();
 
             MemberRemoved::dispatch($membership, $actor);
 
-            DB::commit();
-        } catch (\Throwable $e) {
-            DB::rollBack();
-
-            throw $e;
-        }
-
-        return (bool) $deleted;
+            return $deleted;
+        });
     }
 }
