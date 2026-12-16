@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Vimatech\Membership\Events\MemberAdded;
 use Vimatech\Membership\Models\Membership;
@@ -63,6 +64,20 @@ it('forgets a cached membership written through a model whose booted() does not 
     $membership->update(['role' => 'member']);
 
     expect($this->organization->isAdmin($this->user))->toBeFalse();
+});
+
+it('forgets what it cached inside a transaction that rolls back', function () {
+    try {
+        DB::transaction(function () {
+            $this->organization->addMember($this->user, 'member');
+            expect($this->user->isMemberOf($this->organization))->toBeTrue();
+
+            throw new RuntimeException('rolled back');
+        });
+    } catch (RuntimeException) {
+    }
+
+    expect($this->user->isMemberOf($this->organization))->toBeFalse();
 });
 
 it('does not announce a member whose insert a model listener vetoed', function () {
