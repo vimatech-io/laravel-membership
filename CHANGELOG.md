@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `membership.allow_multiple_owners` (default `true`). Set to `false`, `AddMember` and `UpdateMemberRole` throw `CannotAddMultipleOwnersException` instead of creating a second owner. `EnsureSingleOwner` and that exception already shipped but nothing called or threw them, and the key they read was not in the published config.
 
+### Removed
+
+- Laravel 11 support. Laravel 11 stopped receiving security fixes on 12 March 2026, and advisories published for the framework on 9 December 2026 cover every 11.x release with no fix to come: Composer 2.11 refuses to install any of them unless advisory blocking is turned off. An application on Laravel 11 resolves to the last release that declared it.
+
 ### Fixed
 
 - `hasRoleAtLeast()` and the self-demotion and role-escalation guards no longer rank the two roles of a comparison from two different tables. The stored role, a string, was ranked from `membership.roles`, while a required role passed as an enum was ranked by its own `level()`: with enum levels 3, 2 and 1 and the default levels 100, 50 and 10, a plain member satisfied `hasRoleAtLeast($entity, Role::Admin)`. When either side is a `MembershipRole` enum, both sides are now ranked by that enum.
