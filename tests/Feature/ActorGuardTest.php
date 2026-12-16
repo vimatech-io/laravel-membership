@@ -170,3 +170,14 @@ it('does not return the membership of a member who outranks the actor', function
     expect(fn () => $this->organization->updateMemberRole($this->owner, 'owner', actor: $this->admin))
         ->toThrow(RoleEscalationException::class, 'outranks');
 });
+
+it('refuses an actor who adds themselves as the first member of a new entity', function () {
+    $entity = Organization::create(['name' => 'New']);
+
+    expect(fn () => $entity->addMember($this->outsider, 'owner', actor: $this->outsider))
+        ->toThrow(RoleEscalationException::class, 'not a member');
+
+    $entity->addMember($this->outsider, 'owner');
+
+    expect(roleIn($entity, $this->outsider))->toBe('owner');
+});
