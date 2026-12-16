@@ -21,6 +21,8 @@ return [
 
     'admin_roles' => ['owner', 'admin'],
 
+    'allow_multiple_owners' => true,
+
     'guards' => [
         'prevent_removing_last_owner' => true,
         'prevent_removing_last_admin' => false,

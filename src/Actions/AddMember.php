@@ -17,6 +17,7 @@ final class AddMember
     public function __construct(
         private readonly RoleComparator $roleComparator,
         private readonly EnsureActorOutranks $ensureActorOutranks,
+        private readonly EnsureSingleOwner $ensureSingleOwner,
     ) {}
 
     /**
@@ -53,6 +54,8 @@ final class AddMember
                 'invited_by_id' => $invitedBy?->getKey(),
                 'metadata' => $metadata ?: null,
             ];
+
+            $this->ensureSingleOwner->execute($membershipable, $attributes['role']);
 
             $existing?->fill([...$attributes, $existing->getDeletedAtColumn() => null])->save();
 

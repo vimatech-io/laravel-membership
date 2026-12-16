@@ -18,6 +18,7 @@ final class UpdateMemberRole
         private readonly EnsureNotLastOwner $ensureNotLastOwner,
         private readonly EnsureNotLastAdmin $ensureNotLastAdmin,
         private readonly EnsureRoleCanBeChanged $ensureRoleCanBeChanged,
+        private readonly EnsureSingleOwner $ensureSingleOwner,
     ) {}
 
     public function execute(
@@ -45,6 +46,10 @@ final class UpdateMemberRole
             $this->ensureRoleCanBeChanged->execute($membership, $role, $actor);
             $this->ensureNotLastOwner->execute($membership);
             $this->ensureNotLastAdmin->execute($membership);
+
+            if (! in_array($oldRole, config('membership.owner_roles', ['owner']))) {
+                $this->ensureSingleOwner->execute($membershipable, $newRole);
+            }
 
             $membership->update(['role' => $newRole]);
 

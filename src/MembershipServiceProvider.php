@@ -11,6 +11,7 @@ use Vimatech\Membership\Actions\EnsureActorOutranks;
 use Vimatech\Membership\Actions\EnsureNotLastAdmin;
 use Vimatech\Membership\Actions\EnsureNotLastOwner;
 use Vimatech\Membership\Actions\EnsureRoleCanBeChanged;
+use Vimatech\Membership\Actions\EnsureSingleOwner;
 use Vimatech\Membership\Actions\RemoveMember;
 use Vimatech\Membership\Actions\UpdateMemberRole;
 use Vimatech\Membership\Queries\FindMembership;
@@ -31,6 +32,7 @@ final class MembershipServiceProvider extends ServiceProvider
         $this->app->scoped(EnsureNotLastAdmin::class);
         $this->app->scoped(EnsureRoleCanBeChanged::class);
         $this->app->scoped(EnsureActorOutranks::class);
+        $this->app->scoped(EnsureSingleOwner::class);
     }
 
     public function boot(): void

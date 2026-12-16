@@ -12,7 +12,7 @@ final class EnsureSingleOwner
 {
     public function execute(Model $membershipable, string $role): void
     {
-        if (config('membership.allow_multiple_owners', false)) {
+        if (config('membership.allow_multiple_owners', true)) {
             return;
         }
 
@@ -25,10 +25,11 @@ final class EnsureSingleOwner
         $model = config('membership.models.membership', Membership::class);
 
         $ownerExists = $model::query()
-            ->where('membershipable_type', $membershipable->getMorphClass())
-            ->where('membershipable_id', $membershipable->getKey())
+            ->forMembershipable($membershipable)
             ->whereIn('role', $ownerRoles)
-            ->exists();
+            ->lockForUpdate()
+            ->pluck((new $model)->getKeyName())
+            ->isNotEmpty();
 
         if ($ownerExists) {
             throw new CannotAddMultipleOwnersException;
