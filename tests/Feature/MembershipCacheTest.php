@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Event;
 use Vimatech\Membership\Events\MemberAdded;
 use Vimatech\Membership\Models\Membership;
 use Vimatech\Membership\Tests\Fixtures\Organization;
+use Vimatech\Membership\Tests\Fixtures\QuietMembership;
 use Vimatech\Membership\Tests\Fixtures\User;
 
 beforeEach(function () {
@@ -52,6 +53,16 @@ it('forgets the previous member when a membership is moved to another member', f
 
     expect($this->user->isMemberOf($this->organization))->toBeFalse()
         ->and($other->isMemberOf($this->organization))->toBeTrue();
+});
+
+it('forgets a cached membership written through a model whose booted() does not call its parent', function () {
+    config()->set('membership.models.membership', QuietMembership::class);
+    $membership = $this->organization->addMember($this->user, 'admin');
+    expect($this->organization->isAdmin($this->user))->toBeTrue();
+
+    $membership->update(['role' => 'member']);
+
+    expect($this->organization->isAdmin($this->user))->toBeFalse();
 });
 
 it('does not announce a member whose insert a model listener vetoed', function () {

@@ -71,8 +71,11 @@ class Membership extends Model
         return config('membership.tables.memberships', 'memberships');
     }
 
-    protected static function booted(): void
+    /** Registered in boot(), not booted(), so that a subclass overriding booted() without calling its parent keeps them. */
+    protected static function boot(): void
     {
+        parent::boot();
+
         if (config('membership.soft_deletes', false)) {
             static::addGlobalScope(new SoftDeletingScope);
         }

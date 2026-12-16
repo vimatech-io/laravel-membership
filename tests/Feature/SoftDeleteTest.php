@@ -10,6 +10,7 @@ use Vimatech\Membership\Tests\Fixtures\FillableMembership;
 use Vimatech\Membership\Tests\Fixtures\KeyedMembership;
 use Vimatech\Membership\Tests\Fixtures\Organization;
 use Vimatech\Membership\Tests\Fixtures\OrganizationRole;
+use Vimatech\Membership\Tests\Fixtures\QuietMembership;
 use Vimatech\Membership\Tests\Fixtures\User;
 
 beforeEach(function () {
@@ -152,4 +153,13 @@ it('soft deletes on the connection the membership was loaded from', function () 
     Membership::on('secondary')->forMember($this->user)->first()->delete();
 
     expect(Membership::on('secondary')->withoutGlobalScopes()->forMember($this->user)->value('deleted_at'))->not->toBeNull();
+});
+
+it('hides removed members through a model whose booted() does not call its parent', function () {
+    config()->set('membership.models.membership', QuietMembership::class);
+    $this->organization->addMember($this->user, OrganizationRole::Admin);
+
+    $this->organization->removeMember($this->user);
+
+    expect(QuietMembership::query()->forMember($this->user)->exists())->toBeFalse();
 });
