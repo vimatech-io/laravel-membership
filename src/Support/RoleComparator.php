@@ -29,20 +29,31 @@ final class RoleComparator
 
     public function isAtLeast(string|BackedEnum $actual, string|BackedEnum $required): bool
     {
-        $enum = $this->enumClassOf($actual) ?? $this->enumClassOf($required);
+        return $this->compare($actual, $required, $this->enumClassOf($actual) ?? $this->enumClassOf($required));
+    }
 
+    public function isAtLeastOnScaleOf(string|BackedEnum $actual, string|BackedEnum $required, string|BackedEnum $reference): bool
+    {
+        $enum = $this->enumClassOf($actual) ?? $this->enumClassOf($required) ?? $this->enumClassOf($reference);
+
+        return $this->compare($actual, $required, $enum);
+    }
+
+    /**
+     * @param  class-string<MembershipRole&BackedEnum>|null  $enum
+     */
+    private function compare(string|BackedEnum $actual, string|BackedEnum $required, ?string $enum): bool
+    {
         if ($enum) {
             return $this->enumLevel($enum, $actual) >= $this->enumLevel($enum, $required);
         }
 
-        $actualLevel = $this->level($actual);
-        $requiredLevel = $this->level($required);
+        return $this->configuredLevel($actual) >= $this->configuredLevel($required);
+    }
 
-        if ($actualLevel === null || $requiredLevel === null) {
-            throw new UnsupportedRoleHierarchyException;
-        }
-
-        return $actualLevel >= $requiredLevel;
+    private function configuredLevel(string|BackedEnum $role): int
+    {
+        return $this->level($role) ?? throw UnsupportedRoleHierarchyException::withoutLevel($this->normalize($role));
     }
 
     /**

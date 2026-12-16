@@ -35,7 +35,7 @@ final class EnsureActorRankAllows
 
         $actorRole = $this->actorRole($target->membershipable_type, $target->membershipable_id, $actor);
 
-        $this->ensureNotOutrankedByTarget($actorRole, $target, $actor);
+        $this->ensureNotOutrankedByTarget($actorRole, $target, $actor, $newRole);
         $this->ensureAtLeast($actorRole, $newRole);
     }
 
@@ -68,9 +68,13 @@ final class EnsureActorRankAllows
         return $role ?? throw RoleEscalationException::actorNotMember();
     }
 
-    private function ensureNotOutrankedByTarget(string $actorRole, Membership $target, Model $actor): void
+    private function ensureNotOutrankedByTarget(string $actorRole, Membership $target, Model $actor, string|BackedEnum|null $newRole = null): void
     {
-        if (! $target->isHeldBy($actor) && ! $this->roleComparator->isAtLeast($actorRole, $target->role)) {
+        if ($target->isHeldBy($actor)) {
+            return;
+        }
+
+        if (! $this->roleComparator->isAtLeastOnScaleOf($actorRole, $target->role, $newRole ?? $target->role)) {
             throw RoleEscalationException::targetOutranksActor();
         }
     }
