@@ -131,3 +131,17 @@ it('does not check the hierarchy when the guard is disabled', function () {
     expect(roleIn($this->organization, $newcomer))->toBe('owner')
         ->and(roleIn($this->organization, $this->owner))->toBe('member');
 });
+
+it('lets a member whose role has no configured level leave on their own', function () {
+    $viewer = User::create(['name' => 'Viewer']);
+    $this->organization->addMember($viewer, 'viewer');
+
+    $this->organization->removeMember($viewer, actor: $viewer);
+
+    expect($this->organization->hasMember($viewer))->toBeFalse();
+});
+
+it('refuses a self-promotion above the actor role', function () {
+    expect(fn () => $this->organization->updateMemberRole($this->member, 'admin', actor: $this->member))
+        ->toThrow(RoleEscalationException::class);
+});

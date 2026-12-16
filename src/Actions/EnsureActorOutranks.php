@@ -35,7 +35,7 @@ final class EnsureActorOutranks
 
         $actorRole = $this->actorRole($target->membershipable_type, $target->membershipable_id, $actor);
 
-        $this->ensureOutranksTarget($actorRole, $target);
+        $this->ensureOutranksTarget($actorRole, $target, $actor);
         $this->ensureAtLeast($actorRole, $newRole);
     }
 
@@ -47,7 +47,7 @@ final class EnsureActorOutranks
 
         $actorRole = $this->actorRole($target->membershipable_type, $target->membershipable_id, $actor);
 
-        $this->ensureOutranksTarget($actorRole, $target);
+        $this->ensureOutranksTarget($actorRole, $target, $actor);
     }
 
     private function enabled(): bool
@@ -68,9 +68,11 @@ final class EnsureActorOutranks
         return $role ?? throw RoleEscalationException::actorNotMember();
     }
 
-    private function ensureOutranksTarget(string $actorRole, Membership $target): void
+    private function ensureOutranksTarget(string $actorRole, Membership $target, Model $actor): void
     {
-        if (! $this->roleComparator->isAtLeast($actorRole, $target->role)) {
+        $actsOnItself = $target->member_type === $actor->getMorphClass() && $target->member_id == $actor->getKey();
+
+        if (! $actsOnItself && ! $this->roleComparator->isAtLeast($actorRole, $target->role)) {
             throw RoleEscalationException::targetOutranksActor();
         }
     }
