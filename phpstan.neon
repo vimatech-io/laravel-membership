@@ -1,9 +1,10 @@
 includes:
     - vendor/larastan/larastan/extension.neon
+    - phpstan-baseline.neon
 
 parameters:
     paths:
         - src
+        # PHPStan analyses a trait only inside a class that uses it.
+        - tests/Fixtures
     level: 6
-    ignoreErrors:
-        - '#Trait .+ is used zero times and is not analysed#'
