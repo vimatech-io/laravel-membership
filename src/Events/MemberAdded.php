@@ -4,11 +4,12 @@ declare(strict_types=1);
 
 namespace Vimatech\Membership\Events;
 
+use Illuminate\Contracts\Events\ShouldDispatchAfterCommit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Events\Dispatchable;
 use Vimatech\Membership\Models\Membership;
 
-final class MemberAdded
+final class MemberAdded implements ShouldDispatchAfterCommit
 {
     use Dispatchable;
 
