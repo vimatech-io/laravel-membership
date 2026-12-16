@@ -16,18 +16,26 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        php: ['8.3', '8.4']
+        php: ['8.3', '8.4', '8.5']
         laravel: ['12.*', '13.*']
         stability: ['prefer-lowest', 'prefer-stable']
+        exclude:
+          # Laravel 12 gained PHP 8.5 support mid-series: its lowest releases
+          # never claimed to run on it.
+          - php: '8.5'
+            laravel: '12.*'
+            stability: 'prefer-lowest'
         include:
           - laravel: '12.*'
             testbench: '10.*'
             pest: '^3.0'
-            pest_plugin: '^3.0'
           - laravel: '13.*'
             testbench: '11.*'
             pest: '^4.0'
-            pest_plugin: '^4.0'
+          # Pest 3 is not tested upstream on PHP 8.5.
+          - php: '8.5'
+            laravel: '12.*'
+            pest: '^4.0'
 
     name: PHP ${{ matrix.php }} - Laravel ${{ matrix.laravel }} - ${{ matrix.stability }}
 
@@ -41,21 +49,30 @@ jobs:
           extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, sqlite, pdo_sqlite, openssl
           coverage: none
 
+      # Composer skips releases under a security advisory, and the lowest
+      # Laravel releases have some: without this, prefer-lowest would quietly
+      # install the first unaffected release instead of the declared bound.
+      - name: Allow advisories when resolving the lowest bounds
+        if: matrix.stability == 'prefer-lowest'
+        run: composer config policy.advisories.block false
+
       - name: Install dependencies
         run: |
-          composer config policy.advisories.block false
-          composer require "laravel/framework:${{ matrix.laravel }}" "orchestra/testbench:${{ matrix.testbench }}" "pestphp/pest:${{ matrix.pest }}" "pestphp/pest-plugin-laravel:${{ matrix.pest_plugin }}" --no-interaction --no-update --dev
-          # --prefer-stable is always passed: three packages declare
-          # minimum-stability: dev, and --prefer-lowest alone would resolve
-          # to dev releases instead of the real lower bound.
+          composer require "laravel/framework:${{ matrix.laravel }}" "orchestra/testbench:${{ matrix.testbench }}" "pestphp/pest:${{ matrix.pest }}" --no-interaction --no-update --dev
           composer update --${{ matrix.stability }} --prefer-stable --no-interaction
 
       - name: Run tests
         run: vendor/bin/pest
 
-  quality:
+      # Larastan reads the installed framework's types: a pass on one Laravel
+      # major says nothing about the other.
+      - name: Run PHPStan
+        if: matrix.stability == 'prefer-stable'
+        run: composer analyse
+
+  code-style:
     runs-on: ubuntu-latest
-    name: Static analysis & code style
+    name: Code style
 
     steps:
       - uses: actions/checkout@v7
@@ -71,6 +88,3 @@ jobs:
 
       - name: Run Pint
         run: vendor/bin/pint --test
-
-      - name: Run PHPStan
-        run: vendor/bin/phpstan analyse
