@@ -3,9 +3,11 @@
 declare(strict_types=1);
 
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Vimatech\Membership\Models\Membership;
 use Vimatech\Membership\Tests\Fixtures\FillableMembership;
+use Vimatech\Membership\Tests\Fixtures\KeyedMembership;
 use Vimatech\Membership\Tests\Fixtures\Organization;
 use Vimatech\Membership\Tests\Fixtures\OrganizationRole;
 use Vimatech\Membership\Tests\Fixtures\User;
@@ -121,4 +123,33 @@ it('fires the updated model event, not created, when a soft-deleted member is ad
     $this->organization->addMember($this->user, OrganizationRole::Member);
 
     expect($fired)->toBe(['updated']);
+});
+
+it('goes through setKeysForSaveQuery when soft deleting', function () {
+    config()->set('membership.models.membership', KeyedMembership::class);
+    $this->organization->addMember($this->user, OrganizationRole::Admin);
+    KeyedMembership::$keyedQueries = 0;
+
+    $this->organization->removeMember($this->user);
+
+    expect(KeyedMembership::$keyedQueries)->toBe(1)
+        ->and(Membership::withoutGlobalScopes()->forMember($this->user)->value('deleted_at'))->not->toBeNull();
+});
+
+it('soft deletes on the connection the membership was loaded from', function () {
+    config()->set('database.connections.secondary', ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => '']);
+    DB::setDefaultConnection('secondary');
+    (require __DIR__.'/../../database/migrations/create_memberships_table.php')->up();
+    DB::setDefaultConnection('testing');
+    Membership::on('secondary')->create([
+        'member_type' => $this->user->getMorphClass(),
+        'member_id' => $this->user->getKey(),
+        'membershipable_type' => $this->organization->getMorphClass(),
+        'membershipable_id' => $this->organization->getKey(),
+        'role' => 'admin',
+    ]);
+
+    Membership::on('secondary')->forMember($this->user)->first()->delete();
+
+    expect(Membership::on('secondary')->withoutGlobalScopes()->forMember($this->user)->value('deleted_at'))->not->toBeNull();
 });
