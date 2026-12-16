@@ -19,7 +19,7 @@ beforeEach(function (): void {
     $driver = getenv('MEMBERSHIP_TEST_DRIVER');
 
     if (! in_array($driver, ['mysql', 'mariadb', 'pgsql'], true)) {
-        $this->markTestSkipped('Set MEMBERSHIP_TEST_DRIVER to mysql, mariadb or pgsql to run the concurrency test.');
+        $this->markTestSkipped('Set MEMBERSHIP_TEST_DRIVER to mysql, mariadb or pgsql to run the concurrency test. It drops and recreates the memberships, users and organizations tables of the target database.');
     }
 
     config()->set('database.connections.concurrency', [
@@ -63,7 +63,7 @@ afterEach(function (): void {
  * @param  array<int, Closure(Organization, array<int, User>): mixed>  $operations
  * @return array{outcomes: array<int, string>, roles: array<int, string>}
  */
-function race(array $seed, array $operations): array
+function race(array $seed, array $operations, bool $insideCallerTransaction): array
 {
     $organization = Organization::create(['name' => 'Acme']);
     $users = [];
@@ -94,7 +94,10 @@ function race(array $seed, array $operations): array
             }
 
             try {
-                $operation(Organization::find($organization->id), User::query()->findMany(array_map(fn (User $u) => $u->id, $users))->all());
+                $act = fn () => $operation(Organization::find($organization->id), User::query()->findMany(array_map(fn (User $u) => $u->id, $users))->all());
+
+                // The plain reads in $act open the caller's snapshot before the package takes its lock.
+                $insideCallerTransaction ? DB::transaction($act) : $act();
                 $outcome = 'ok';
             } catch (Throwable $e) {
                 $outcome = class_basename($e).($e instanceof PDOException || $e instanceof QueryException ? ':'.$e->getCode() : '');
@@ -128,90 +131,100 @@ function iterations(): int
     return (int) (getenv('MEMBERSHIP_TEST_ITERATIONS') ?: 20);
 }
 
-it('keeps an owner when the last two owners are removed at once', function (): void {
+dataset('caller transaction', [
+    'standalone' => false,
+    'inside a caller transaction that read first' => true,
+]);
+
+it('keeps an owner when the last two owners are removed at once', function (bool $insideCallerTransaction): void {
     for ($i = 0; $i < iterations(); $i++) {
         $result = race(['owner', 'owner'], [
             fn (Organization $o, array $u) => $o->removeMember($u[0]),
             fn (Organization $o, array $u) => $o->removeMember($u[1]),
-        ]);
+        ], $insideCallerTransaction);
 
         expect($result['outcomes'])->toBe(['CannotRemoveLastOwnerException', 'ok'])
             ->and($result['roles'])->toBe(['owner']);
     }
-});
+})->with('caller transaction');
 
-it('keeps an owner when the last two owners are demoted at once', function (): void {
+it('keeps an owner when the last two owners are demoted at once', function (bool $insideCallerTransaction): void {
     for ($i = 0; $i < iterations(); $i++) {
         $result = race(['owner', 'owner'], [
             fn (Organization $o, array $u) => $o->updateMemberRole($u[0], 'member'),
             fn (Organization $o, array $u) => $o->updateMemberRole($u[1], 'member'),
-        ]);
+        ], $insideCallerTransaction);
 
         expect($result['outcomes'])->toBe(['CannotRemoveLastOwnerException', 'ok'])
             ->and($result['roles'])->toBe(['member', 'owner']);
     }
-});
+})->with('caller transaction');
 
-it('keeps an admin when the last two admins are removed at once', function (): void {
+it('keeps an admin when the last two admins are removed at once', function (bool $insideCallerTransaction): void {
     config()->set('membership.guards.prevent_removing_last_admin', true);
 
     for ($i = 0; $i < iterations(); $i++) {
         $result = race(['admin', 'admin'], [
             fn (Organization $o, array $u) => $o->removeMember($u[0]),
             fn (Organization $o, array $u) => $o->removeMember($u[1]),
-        ]);
+        ], $insideCallerTransaction);
 
         expect($result['outcomes'])->toBe(['CannotRemoveLastAdminException', 'ok'])
             ->and($result['roles'])->toBe(['admin']);
     }
-});
+})->with('caller transaction');
 
-it('ends with exactly one owner when ownership is transferred in opposite directions at once', function (): void {
+it('ends with exactly one owner when ownership is transferred in opposite directions at once', function (bool $insideCallerTransaction): void {
     for ($i = 0; $i < iterations(); $i++) {
         $result = race(['owner', 'admin'], [
             fn (Organization $o, array $u) => app(TransferOwnership::class)->execute($o, $u[1]),
             fn (Organization $o, array $u) => app(TransferOwnership::class)->execute($o, $u[0]),
-        ]);
+        ], $insideCallerTransaction);
 
         expect($result['outcomes'])->toBeIn([['ok', 'ok'], ['CannotTransferOwnershipException', 'ok']])
             ->and($result['roles'])->toBe(['admin', 'owner']);
     }
-});
+})->with('caller transaction');
 
-it('adds two members at once to an entity that has none', function (): void {
+it('adds two members at once to an entity that has none', function (bool $insideCallerTransaction): void {
     for ($i = 0; $i < iterations(); $i++) {
         $result = race([null, null], [
             fn (Organization $o, array $u) => $o->addMember($u[0], 'member'),
             fn (Organization $o, array $u) => $o->addMember($u[1], 'member'),
-        ]);
+        ], $insideCallerTransaction);
 
         expect($result['outcomes'])->toBe(['ok', 'ok'])
             ->and($result['roles'])->toBe(['member', 'member']);
     }
-});
+})->with('caller transaction');
 
-it('refuses the second of two simultaneous additions of the same member to an empty entity', function (): void {
+it('refuses the second of two simultaneous additions of the same member to an empty entity', function (bool $insideCallerTransaction): void {
     for ($i = 0; $i < iterations(); $i++) {
         $result = race([null], [
             fn (Organization $o, array $u) => $o->addMember($u[0], 'member'),
             fn (Organization $o, array $u) => $o->addMember($u[0], 'member'),
-        ]);
+        ], $insideCallerTransaction);
 
-        expect($result['outcomes'])->toBe(['AlreadyMemberException', 'ok'])
+        // A caller snapshot older than the first addition does not show its row: the unique index refuses the second one.
+        $refusals = $insideCallerTransaction
+            ? [['AlreadyMemberException', 'ok'], ['UniqueConstraintViolationException:23000', 'ok'], ['UniqueConstraintViolationException:23505', 'ok']]
+            : [['AlreadyMemberException', 'ok']];
+
+        expect($result['outcomes'])->toBeIn($refusals)
             ->and($result['roles'])->toBe(['member']);
     }
-});
+})->with('caller transaction');
 
-it('adds a single owner when two owners are added at once and multiple owners are not allowed', function (): void {
+it('adds a single owner when two owners are added at once and multiple owners are not allowed', function (bool $insideCallerTransaction): void {
     config()->set('membership.allow_multiple_owners', false);
 
     for ($i = 0; $i < iterations(); $i++) {
         $result = race([null, null], [
             fn (Organization $o, array $u) => $o->addMember($u[0], 'owner'),
             fn (Organization $o, array $u) => $o->addMember($u[1], 'owner'),
-        ]);
+        ], $insideCallerTransaction);
 
         expect($result['outcomes'])->toBe(['CannotAddMultipleOwnersException', 'ok'])
             ->and($result['roles'])->toBe(['owner']);
     }
-});
+})->with('caller transaction');

@@ -26,6 +26,7 @@ final class TransferOwnership
             $newOwnerMembership = $model::query()
                 ->forMember($newOwner)
                 ->forMembershipable($membershipable)
+                ->lockForUpdate()
                 ->first() ?? throw new MembershipNotFoundException;
 
             $previousOwnerMemberships = $model::query()
@@ -33,6 +34,7 @@ final class TransferOwnership
                 ->whereIn('role', $ownerRoles)
                 ->whereKeyNot($newOwnerMembership->getKey())
                 ->orderBy($newOwnerMembership->getKeyName())
+                ->lockForUpdate()
                 ->get();
 
             if ($previousOwnerMemberships->isEmpty()) {

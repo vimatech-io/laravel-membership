@@ -72,6 +72,7 @@ final class EnsureActorRankAllows
             ->forMember($actor)
             ->where('membershipable_type', $membershipableType)
             ->where('membershipable_id', $membershipableId)
+            ->lockForUpdate()
             ->value('role');
 
         return $role ?? throw RoleEscalationException::actorNotMember();

@@ -37,6 +37,7 @@ final class UpdateMemberRole
             $membership = $model::query()
                 ->forMember($member)
                 ->forMembershipable($membershipable)
+                ->lockForUpdate()
                 ->first() ?? throw new MembershipNotFoundException;
 
             $newRole = $this->roleComparator->normalize($role);

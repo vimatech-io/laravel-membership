@@ -31,6 +31,7 @@ final class RemoveMember
             $membership = $model::query()
                 ->forMember($member)
                 ->forMembershipable($membershipable)
+                ->lockForUpdate()
                 ->first() ?? throw new MembershipNotFoundException;
 
             $this->ensureActorRankAllows->removal($membership, $actor);

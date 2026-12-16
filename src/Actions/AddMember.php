@@ -42,6 +42,7 @@ final class AddMember
                 ->forMember($member)
                 ->forMembershipable($membershipable)
                 ->first();
+            $existing = $existing ? MembershipLock::current($existing) : null;
 
             if ($existing && ! $existing->trashed()) {
                 throw new AlreadyMemberException;
