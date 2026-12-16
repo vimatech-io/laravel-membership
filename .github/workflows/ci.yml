@@ -25,6 +25,7 @@ jobs:
           - php: '8.5'
             laravel: '12.*'
             stability: 'prefer-lowest'
+        # Testbench's major selects Laravel's, so require stays as published.
         include:
           - laravel: '12.*'
             testbench: '10.*'
@@ -58,7 +59,7 @@ jobs:
 
       - name: Install dependencies
         run: |
-          composer require "laravel/framework:${{ matrix.laravel }}" "orchestra/testbench:${{ matrix.testbench }}" "pestphp/pest:${{ matrix.pest }}" --no-interaction --no-update --dev
+          composer require "orchestra/testbench:${{ matrix.testbench }}" "pestphp/pest:${{ matrix.pest }}" --no-interaction --no-update --dev
           composer update --${{ matrix.stability }} --prefer-stable --no-interaction
 
       - name: Run tests
