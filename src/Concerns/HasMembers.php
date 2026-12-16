@@ -13,6 +13,7 @@ use Vimatech\Membership\Actions\RemoveMember;
 use Vimatech\Membership\Actions\UpdateMemberRole;
 use Vimatech\Membership\Models\Membership;
 use Vimatech\Membership\Queries\FindMembership;
+use Vimatech\Membership\Support\RoleComparator;
 
 /**
  * @mixin Model
@@ -83,7 +84,7 @@ trait HasMembers
             return false;
         }
 
-        $normalized = $role instanceof BackedEnum ? $role->value : $role;
+        $normalized = app(RoleComparator::class)->normalize($role);
 
         return $membership->role === $normalized;
     }

@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Carbon;
 use Vimatech\Membership\Queries\FindMembership;
+use Vimatech\Membership\Support\RoleComparator;
 
 /**
  * @property int $id
@@ -184,7 +185,7 @@ class Membership extends Model
     /** @param Builder<static> $query */
     public function scopeWithRole(Builder $query, string|BackedEnum $role): void
     {
-        $query->where('role', $role instanceof BackedEnum ? $role->value : $role);
+        $query->where('role', app(RoleComparator::class)->normalize($role));
     }
 
     /**
@@ -194,7 +195,7 @@ class Membership extends Model
     public function scopeWithAnyRole(Builder $query, array $roles): void
     {
         $normalized = array_map(
-            fn (string|BackedEnum $role) => $role instanceof BackedEnum ? $role->value : $role,
+            app(RoleComparator::class)->normalize(...),
             $roles
         );
 

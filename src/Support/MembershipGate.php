@@ -36,7 +36,7 @@ final class MembershipGate
             return false;
         }
 
-        $normalized = $role instanceof BackedEnum ? $role->value : $role;
+        $normalized = app(RoleComparator::class)->normalize($role);
 
         return $membership->role === $normalized;
     }

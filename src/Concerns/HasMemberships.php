@@ -42,7 +42,7 @@ trait HasMemberships
             return false;
         }
 
-        $normalized = $role instanceof BackedEnum ? $role->value : $role;
+        $normalized = app(RoleComparator::class)->normalize($role);
 
         return $membership->role === $normalized;
     }
@@ -56,7 +56,7 @@ trait HasMemberships
         }
 
         $normalized = array_map(
-            fn (string|BackedEnum $role) => $role instanceof BackedEnum ? $role->value : $role,
+            app(RoleComparator::class)->normalize(...),
             $roles
         );
 
