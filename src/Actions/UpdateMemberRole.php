@@ -30,13 +30,10 @@ final class UpdateMemberRole
     ): Membership {
         $model = config('membership.models.membership', Membership::class);
 
-        return (new $model)->getConnection()->transaction(function () use ($model, $membershipable, $member, $role, $actor) {
-            MembershipLock::ownersAndAdmins($membershipable);
-
+        return MembershipLock::forEntity($membershipable, function () use ($model, $membershipable, $member, $role, $actor): Membership {
             $membership = $model::query()
                 ->forMember($member)
                 ->forMembershipable($membershipable)
-                ->lockForUpdate()
                 ->first() ?? throw new MembershipNotFoundException;
 
             $newRole = $this->roleComparator->normalize($role);

@@ -34,14 +34,11 @@ final class AddMember
     ): Membership {
         $model = config('membership.models.membership', Membership::class);
 
-        return (new $model)->getConnection()->transaction(function () use ($model, $membershipable, $member, $role, $invitedBy, $metadata, $actor) {
-            MembershipLock::ownersAndAdmins($membershipable);
-
+        return MembershipLock::forEntity($membershipable, function () use ($model, $membershipable, $member, $role, $invitedBy, $metadata, $actor): Membership {
             $existing = $model::query()
                 ->withoutGlobalScope(SoftDeletingScope::class)
                 ->forMember($member)
                 ->forMembershipable($membershipable)
-                ->lockForUpdate()
                 ->first();
 
             if ($existing && ! $existing->trashed()) {

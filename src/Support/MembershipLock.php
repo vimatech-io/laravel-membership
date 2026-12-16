@@ -4,35 +4,36 @@ declare(strict_types=1);
 
 namespace Vimatech\Membership\Support;
 
-use Illuminate\Database\Eloquent\Builder;
+use Closure;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Collection;
 use Vimatech\Membership\Models\Membership;
 
 final class MembershipLock
 {
-    // Every action takes this lock before any other row, so concurrent actions lock in one order and cannot deadlock.
-    public static function ownersAndAdmins(Model $membershipable): void
+    /**
+     * Runs the callback in a transaction on the membership connection, holding a lock on the entity's own row.
+     * That row exists even when the entity has no membership to lock, so every action on one entity runs after the previous one commits.
+     *
+     * @template TResult
+     *
+     * @param  Closure(): TResult  $callback
+     * @return TResult
+     */
+    public static function forEntity(Model $membershipable, Closure $callback): mixed
     {
         $model = config('membership.models.membership', Membership::class);
-        $roles = array_values(array_unique([
-            ...config('membership.owner_roles', ['owner']),
-            ...config('membership.admin_roles', ['owner', 'admin']),
-        ]));
+        $memberships = (new $model)->getConnection();
+        $entities = $membershipable->getConnection();
 
-        self::keys($model::query()->forMembershipable($membershipable)->whereIn('role', $roles));
-    }
+        return $entities->transaction(function () use ($membershipable, $memberships, $entities, $callback) {
+            $membershipable->newQueryWithoutScopes()
+                ->whereKey($membershipable->getKey())
+                ->lockForUpdate()
+                ->value($membershipable->getKeyName());
 
-    /**
-     * PostgreSQL refuses FOR UPDATE on an aggregate, so the rows are locked and counted in PHP rather than with count().
-     *
-     * @param  Builder<Membership>  $query
-     * @return Collection<int, mixed>
-     */
-    public static function keys(Builder $query): Collection
-    {
-        $key = $query->getModel()->getKeyName();
-
-        return $query->orderBy($key)->lockForUpdate()->pluck($key);
+            return $memberships->getName() === $entities->getName()
+                ? $callback()
+                : $memberships->transaction($callback);
+        });
     }
 }

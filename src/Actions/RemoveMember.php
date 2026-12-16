@@ -25,13 +25,10 @@ final class RemoveMember
     ): bool {
         $model = config('membership.models.membership', Membership::class);
 
-        return (new $model)->getConnection()->transaction(function () use ($model, $membershipable, $member, $actor) {
-            MembershipLock::ownersAndAdmins($membershipable);
-
+        return MembershipLock::forEntity($membershipable, function () use ($model, $membershipable, $member, $actor): bool {
             $membership = $model::query()
                 ->forMember($member)
                 ->forMembershipable($membershipable)
-                ->lockForUpdate()
                 ->first() ?? throw new MembershipNotFoundException;
 
             $this->ensureActorRankAllows->removal($membership, $actor);

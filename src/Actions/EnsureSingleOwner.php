@@ -7,7 +7,6 @@ namespace Vimatech\Membership\Actions;
 use Illuminate\Database\Eloquent\Model;
 use Vimatech\Membership\Exceptions\CannotAddMultipleOwnersException;
 use Vimatech\Membership\Models\Membership;
-use Vimatech\Membership\Support\MembershipLock;
 
 final class EnsureSingleOwner
 {
@@ -25,9 +24,10 @@ final class EnsureSingleOwner
 
         $model = config('membership.models.membership', Membership::class);
 
-        $ownerExists = MembershipLock::keys(
-            $model::query()->forMembershipable($membershipable)->whereIn('role', $ownerRoles)
-        )->isNotEmpty();
+        $ownerExists = $model::query()
+            ->forMembershipable($membershipable)
+            ->whereIn('role', $ownerRoles)
+            ->exists();
 
         if ($ownerExists) {
             throw new CannotAddMultipleOwnersException;

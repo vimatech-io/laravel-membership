@@ -22,13 +22,10 @@ final class TransferOwnership
         $ownerRoles = config('membership.owner_roles', ['owner']);
         $ownerRole = $ownerRoles[0] ?? throw CannotTransferOwnershipException::withoutOwnerRole();
 
-        (new $model)->getConnection()->transaction(function () use ($model, $ownerRoles, $ownerRole, $membershipable, $newOwner, $actor) {
-            MembershipLock::ownersAndAdmins($membershipable);
-
+        MembershipLock::forEntity($membershipable, function () use ($model, $ownerRoles, $ownerRole, $membershipable, $newOwner, $actor): void {
             $newOwnerMembership = $model::query()
                 ->forMember($newOwner)
                 ->forMembershipable($membershipable)
-                ->lockForUpdate()
                 ->first() ?? throw new MembershipNotFoundException;
 
             $previousOwnerMemberships = $model::query()
@@ -36,7 +33,6 @@ final class TransferOwnership
                 ->whereIn('role', $ownerRoles)
                 ->whereKeyNot($newOwnerMembership->getKey())
                 ->orderBy($newOwnerMembership->getKeyName())
-                ->lockForUpdate()
                 ->get();
 
             if ($previousOwnerMemberships->isEmpty()) {

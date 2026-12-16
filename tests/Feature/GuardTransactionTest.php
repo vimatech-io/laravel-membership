@@ -31,11 +31,15 @@ beforeEach(function () {
     $this->organization->addMember($this->second, 'owner');
 
     $this->transactions = [];
-    $this->membershipReads = [];
+    $this->reads = [];
     Event::listen(TransactionBeginning::class, fn (TransactionBeginning $e) => $this->transactions[] = $e->connectionName);
     Event::listen(QueryExecuted::class, function (QueryExecuted $query) {
-        if ($query->connectionName === 'secondary' && str_starts_with($query->sql, 'select')) {
-            $this->membershipReads[] = ['level' => $query->connection->transactionLevel(), 'bindings' => $query->bindings];
+        if (str_starts_with($query->sql, 'select')) {
+            $this->reads[] = [
+                'connection' => $query->connectionName,
+                'level' => $query->connection->transactionLevel(),
+                'table' => str_contains($query->sql, '"organizations"') ? 'organizations' : 'memberships',
+            ];
         }
     });
 });
@@ -47,15 +51,16 @@ dataset('membership changes', [
     'transfer' => [fn (Organization $o, User $second, User $newcomer) => app(TransferOwnership::class)->execute($o, $second)],
 ]);
 
-it('reads memberships only inside one transaction on the membership model connection', function (Closure $change) {
+it('opens one transaction on the entity connection and one on the membership connection', function (Closure $change) {
     $change($this->organization, $this->second, $this->newcomer);
 
-    expect($this->transactions)->toBe(['secondary'])
-        ->and(collect($this->membershipReads)->pluck('level')->unique()->values()->all())->toBe([1]);
+    expect($this->transactions)->toBe(['testing', 'secondary'])
+        ->and(collect($this->reads)->where('table', 'memberships')->pluck('connection')->unique()->all())->toBe(['secondary'])
+        ->and(collect($this->reads)->where('table', 'memberships')->pluck('level')->unique()->values()->all())->toBe([1]);
 })->with('membership changes');
 
-it('reads the owner and admin rows before any other membership row', function (Closure $change) {
+it('selects the entity row before any membership row', function (Closure $change) {
     $change($this->organization, $this->second, $this->newcomer);
 
-    expect($this->membershipReads[0]['bindings'])->toContain('owner', 'admin');
+    expect($this->reads[0])->toBe(['connection' => 'testing', 'level' => 1, 'table' => 'organizations']);
 })->with('membership changes');

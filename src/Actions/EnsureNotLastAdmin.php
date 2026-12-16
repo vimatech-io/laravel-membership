@@ -6,7 +6,6 @@ namespace Vimatech\Membership\Actions;
 
 use Vimatech\Membership\Exceptions\CannotRemoveLastAdminException;
 use Vimatech\Membership\Models\Membership;
-use Vimatech\Membership\Support\MembershipLock;
 
 final class EnsureNotLastAdmin
 {
@@ -24,11 +23,11 @@ final class EnsureNotLastAdmin
 
         $model = config('membership.models.membership', Membership::class);
 
-        $adminCount = MembershipLock::keys($model::query()
+        $adminCount = $model::query()
             ->where('membershipable_type', $membership->membershipable_type)
             ->where('membershipable_id', $membership->membershipable_id)
             ->whereIn('role', $adminRoles)
-        )->count();
+            ->count();
 
         if ($adminCount <= 1) {
             throw new CannotRemoveLastAdminException;

@@ -6,7 +6,6 @@ namespace Vimatech\Membership\Actions;
 
 use Vimatech\Membership\Exceptions\CannotRemoveLastOwnerException;
 use Vimatech\Membership\Models\Membership;
-use Vimatech\Membership\Support\MembershipLock;
 
 final class EnsureNotLastOwner
 {
@@ -24,11 +23,11 @@ final class EnsureNotLastOwner
 
         $model = config('membership.models.membership', Membership::class);
 
-        $ownerCount = MembershipLock::keys($model::query()
+        $ownerCount = $model::query()
             ->where('membershipable_type', $membership->membershipable_type)
             ->where('membershipable_id', $membership->membershipable_id)
             ->whereIn('role', $ownerRoles)
-        )->count();
+            ->count();
 
         if ($ownerCount <= 1) {
             throw new CannotRemoveLastOwnerException;
