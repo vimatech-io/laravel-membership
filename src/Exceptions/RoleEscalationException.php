@@ -12,4 +12,14 @@ final class RoleEscalationException extends RuntimeException
     {
         parent::__construct($message);
     }
+
+    public static function actorNotMember(): self
+    {
+        return new self('The actor is not a member of this entity, so it cannot manage its members.');
+    }
+
+    public static function targetOutranksActor(): self
+    {
+        return new self('The member acted on outranks the actor.');
+    }
 }
