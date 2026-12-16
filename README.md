@@ -185,6 +185,14 @@ $organization->addMember($user, OrganizationRole::Member, invitedBy: $currentUse
 $organization->addMember($user, OrganizationRole::Member, actor: $currentUser);
 ```
 
+With `prevent_role_escalation` enabled, the actor must already be a member of the entity, so the first member of a new entity is added without an `actor:`, for example when its creator becomes its owner:
+
+```php
+$organization->addMember($creator, OrganizationRole::Owner);
+```
+
+If a model listener vetoes the write (a `creating`, `saving` or `updating` listener returning `false`), `addMember()` returns the unsaved membership and `MemberAdded` is not dispatched.
+
 With soft deletes enabled, adding a member whose membership was removed restores that row with the new role, `joined_at`, inviter and metadata.
 
 With `'allow_multiple_owners' => false`, adding a member with an owner role, or changing a member's role to one, throws `CannotAddMultipleOwnersException` when the entity already has an owner. A member who already holds an owner role may move to another one. The default is `true`. Concurrent additions are checked one after the other (see Concurrency below), so two owners added at the same time cannot both pass.
@@ -232,7 +240,7 @@ $user->hasAnyRole($organization, [OrganizationRole::Admin, OrganizationRole::Own
 $user->hasRoleAtLeast($organization, OrganizationRole::Member);
 ```
 
-These lookups are cached for the rest of the request (or queue job) and cleared when it ends. Writing a `Membership` model (create, update, delete, restore, force delete) clears its entry. A bulk update or delete through the query builder fires no model event and does not: call `app(\Vimatech\Membership\Queries\FindMembership::class)->flush()` after one.
+These lookups are cached for the rest of the request (or queue job) and cleared when it ends. Writing a `Membership` model (create, update, delete, restore, force delete) clears its entry, and a transaction rollback on any connection clears them all. A bulk update or delete through the query builder fires no model event and does not: call `app(\Vimatech\Membership\Queries\FindMembership::class)->flush()` after one.
 
 ### Query members
 
@@ -371,7 +379,7 @@ The following events are dispatched:
 
 `MemberAdded`, `MemberRemoved` and `MemberRoleUpdated` carry the `Membership` and the optional `$actor`; `MemberRoleUpdated` also carries `$oldRole` and `$newRole`. `OwnershipTransferred` carries `$previousOwnerMembership`, `$newOwnerMembership` and `$actor`. When the entity had no owner, `$previousOwnerMembership` is the new owner's membership.
 
-Events are dispatched once the database transaction commits, including a transaction your code opened around the call. If that transaction rolls back, they are not dispatched. A listener therefore cannot cancel the change by throwing.
+Events are dispatched once the transaction on the membership model's connection commits, including a transaction your code opened on that connection around the call. If that transaction rolls back, they are not dispatched. A transaction of yours on another connection does not hold them back, and its rollback does not undo the membership write. A listener therefore cannot cancel the change by throwing.
 
 ## Guards
 
@@ -410,14 +418,18 @@ $organization->updateMemberRole(
 
 ## Concurrency
 
-Every action opens a transaction and locks the entity's own row (the `organizations` row of an organization, for example) for update before it reads any membership. Actions on the same entity therefore run one after the other, and the guards always count what the previous action committed. The entity row exists even when the entity has no membership yet, so two first members, or two owners with `allow_multiple_owners` set to `false`, cannot both pass.
+Every action opens a transaction and locks the entity's own row (the `organizations` row of an organization, for example) for update before it reads any membership. Actions on the same entity therefore run one after the other. The entity row exists even when the entity has no membership yet, so two first members, or two owners with `allow_multiple_owners` set to `false`, cannot both pass.
+
+The memberships the guards count, and the membership an action changes, are read with a locking read. A plain read inside a transaction your code opened earlier can answer from a snapshot older than the lock (MySQL under its default REPEATABLE READ), and would miss what the previous action committed. Under PostgreSQL READ COMMITTED and MySQL REPEATABLE READ, the default levels, the guards count what the previous action committed, whether or not the call runs inside a transaction of yours.
 
 When the entity and the membership model use different connections, the package opens a transaction on each: the entity row stays locked while the membership transaction runs. The two commits are not atomic, but the entity transaction writes nothing.
 
 What this means for your own code:
 
-- In a transaction of your own, lock or update the entity row before you write its memberships. A transaction that writes memberships and then locks the entity can deadlock against a package action.
-- A deadlock is not retried. Inside a transaction you opened, a retry could not help: the database rolls back your whole transaction, and you receive the `QueryException` to retry it yourself.
+- In a transaction of your own, lock the entity row (`lockForUpdate()`) before anything else that touches it: before you write its memberships, and before you insert or update a row whose foreign key references it. A foreign key check takes a shared lock on the referenced row (`FOR KEY SHARE` on PostgreSQL), so two transactions that each insert such a row and then call `addMember()` on the same entity deadlock: each holds the shared lock the other needs to upgrade.
+- Outside a transaction of yours, an action that deadlocks is retried, up to three attempts. Inside one, a retry could not help: the database rolls back your whole transaction, and you receive the `QueryException` (a `DeadlockException` when it is a deadlock) to retry it yourself. On MySQL, the locking reads also lock index gaps, so an action inside your transaction can deadlock with an action on a neighbouring entity: two new entities each adding their first owner with `allow_multiple_owners` set to `false`, or two transfers of ownership, for example.
+- If your transaction read an entity's memberships before calling `addMember()` for the same member, and another request added that member in between, the unique index refuses the insert with a `UniqueConstraintViolationException` instead of `AlreadyMemberException`.
+- Under PostgreSQL REPEATABLE READ, a locking read cannot see a row inserted after your transaction's snapshot. A transaction of yours at that level does not keep `allow_multiple_owners` set to `false`: two owners can be added at once. A change to a row your snapshot does see fails with a serialization error you retry. Run membership changes at READ COMMITTED or SERIALIZABLE.
 - An entity with no row (unsaved, or already deleted) has nothing to lock, so actions on it are not serialised.
 
 ## Configuration
