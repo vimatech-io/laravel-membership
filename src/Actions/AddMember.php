@@ -6,6 +6,7 @@ namespace Vimatech\Membership\Actions;
 
 use BackedEnum;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Vimatech\Membership\Events\MemberAdded;
 use Vimatech\Membership\Exceptions\AlreadyMemberException;
 use Vimatech\Membership\Models\Membership;
@@ -32,28 +33,35 @@ final class AddMember
         $model = config('membership.models.membership', Membership::class);
 
         return (new $model)->getConnection()->transaction(function () use ($model, $membershipable, $member, $role, $invitedBy, $metadata, $actor) {
-            $exists = $model::query()
+            $existing = $model::query()
+                ->withoutGlobalScope(SoftDeletingScope::class)
                 ->forMember($member)
                 ->forMembershipable($membershipable)
                 ->lockForUpdate()
-                ->exists();
+                ->first();
 
-            if ($exists) {
+            if ($existing && ! $existing->trashed()) {
                 throw new AlreadyMemberException;
             }
 
             $this->ensureActorOutranks->canAdd($membershipable, $role, $actor);
 
-            $membership = $model::create([
-                'member_type' => $member->getMorphClass(),
-                'member_id' => $member->getKey(),
-                'membershipable_type' => $membershipable->getMorphClass(),
-                'membershipable_id' => $membershipable->getKey(),
+            $attributes = [
                 'role' => $this->roleComparator->normalize($role),
                 'joined_at' => now(),
                 'invited_by_type' => $invitedBy?->getMorphClass(),
                 'invited_by_id' => $invitedBy?->getKey(),
                 'metadata' => $metadata ?: null,
+            ];
+
+            $existing?->fill([...$attributes, $existing->getDeletedAtColumn() => null])->save();
+
+            $membership = $existing ?? $model::create([
+                'member_type' => $member->getMorphClass(),
+                'member_id' => $member->getKey(),
+                'membershipable_type' => $membershipable->getMorphClass(),
+                'membershipable_id' => $membershipable->getKey(),
+                ...$attributes,
             ]);
 
             MemberAdded::dispatch($membership, $actor);

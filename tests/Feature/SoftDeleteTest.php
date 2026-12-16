@@ -63,6 +63,19 @@ it('trashed returns false when soft_deletes is disabled', function () {
     expect($membership->trashed())->toBeFalse();
 });
 
+it('adds back a member whose membership was soft deleted', function () {
+    $this->organization->addMember($this->user, OrganizationRole::Admin);
+    $this->organization->removeMember($this->user);
+
+    $membership = $this->organization->addMember($this->user, OrganizationRole::Member, metadata: ['source' => 'rejoin']);
+
+    expect($this->organization->hasMember($this->user))->toBeTrue()
+        ->and($membership->role)->toBe('member')
+        ->and($membership->metadata)->toBe(['source' => 'rejoin'])
+        ->and($membership->trashed())->toBeFalse()
+        ->and(Membership::withoutGlobalScopes()->forMember($this->user)->count())->toBe(1);
+});
+
 it('answers from the database after a membership is restored', function () {
     $this->organization->addMember($this->user, OrganizationRole::Admin);
     $this->organization->removeMember($this->user);
