@@ -11,7 +11,7 @@ use Vimatech\Membership\Support\MembershipLock;
 
 final class EnsureSingleOwner
 {
-    public function execute(Model $membershipable, string $role): void
+    public function execute(Model $membershipable, string $role, ?Membership $membership = null): void
     {
         if (config('membership.allow_multiple_owners', true)) {
             return;
@@ -19,7 +19,7 @@ final class EnsureSingleOwner
 
         $ownerRoles = config('membership.owner_roles', ['owner']);
 
-        if (! in_array($role, $ownerRoles)) {
+        if (! in_array($role, $ownerRoles, true) || in_array($membership?->role, $ownerRoles, true)) {
             return;
         }
 

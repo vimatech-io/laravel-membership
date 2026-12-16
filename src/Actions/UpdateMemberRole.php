@@ -50,9 +50,7 @@ final class UpdateMemberRole
             $this->ensureNotLastOwner->execute($membership);
             $this->ensureNotLastAdmin->execute($membership);
 
-            if (! in_array($oldRole, config('membership.owner_roles', ['owner']))) {
-                $this->ensureSingleOwner->execute($membershipable, $newRole);
-            }
+            $this->ensureSingleOwner->execute($membershipable, $newRole, $membership);
 
             $membership->update(['role' => $newRole]);
 

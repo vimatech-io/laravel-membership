@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Vimatech\Membership\Actions\EnsureSingleOwner;
 use Vimatech\Membership\Actions\TransferOwnership;
 use Vimatech\Membership\Exceptions\CannotAddMultipleOwnersException;
 use Vimatech\Membership\Tests\Fixtures\Organization;
@@ -47,4 +48,14 @@ it('still transfers ownership when multiple owners are not allowed', function ()
     app(TransferOwnership::class)->execute($this->organization, $this->other);
 
     expect($this->organization->owners()->pluck('id')->all())->toBe([$this->other->id]);
+});
+
+it('does not count the membership being changed as a second owner', function () {
+    config()->set('membership.allow_multiple_owners', false);
+    config()->set('membership.owner_roles', ['owner', 'founder']);
+
+    app(EnsureSingleOwner::class)->execute($this->organization, 'founder', $this->organization->membershipFor($this->owner));
+
+    expect(fn () => app(EnsureSingleOwner::class)->execute($this->organization, 'founder'))
+        ->toThrow(CannotAddMultipleOwnersException::class);
 });
