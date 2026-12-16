@@ -187,7 +187,7 @@ $organization->addMember($user, OrganizationRole::Member, actor: $currentUser);
 
 With soft deletes enabled, adding a member whose membership was removed restores that row with the new role, `joined_at`, inviter and metadata.
 
-With `'allow_multiple_owners' => false`, adding a member with an owner role, or changing a member's role to one, throws `CannotAddMultipleOwnersException` when the entity already has an owner. The default is `true`.
+With `'allow_multiple_owners' => false`, adding a member with an owner role, or changing a member's role to one, throws `CannotAddMultipleOwnersException` when the entity already has an owner. A member who already holds an owner role may move to another one. The default is `true`. The check locks the entity's owner and admin rows, so it cannot serialise two concurrent additions to an entity that has neither: both would pass.
 
 ### Remove a member
 
@@ -208,14 +208,14 @@ $organization->updateMemberRole($user, OrganizationRole::Admin, actor: $currentU
 ```php
 use Vimatech\Membership\Actions\TransferOwnership;
 
-app(TransferOwnership::class)->execute($organization, $newOwner, actor: $currentUser);
+app(TransferOwnership::class)->execute($organization, $newOwner);
 ```
 
 The new owner must already be a member. They get the first role of `membership.owner_roles`, and every other owner is demoted to the first role of `membership.admin_roles` that is not an owner role (`admin` with the default configuration). Transferring to a co-owner makes them the sole owner.
 
-`CannotTransferOwnershipException` is thrown, before anything is written, when the new owner is already the only owner, when `membership.owner_roles` is empty, or when `membership.admin_roles` has no role outside `membership.owner_roles`. `MembershipNotFoundException` is thrown when the new owner is not a member.
+`CannotTransferOwnershipException` is thrown, before anything is written, when the new owner is already the only owner, when `membership.owner_roles` is empty, or when there is an owner to demote and `membership.admin_roles` has no role outside `membership.owner_roles`. `MembershipNotFoundException` is thrown when the new owner is not a member.
 
-The transfer does not check the actor against the role hierarchy: authorize the call before making it.
+An optional `actor:` argument is passed to `OwnershipTransferred` only: the transfer does not check it against the role hierarchy, so authorize the call before making it.
 
 ### Check membership
 
@@ -394,6 +394,8 @@ Guards are configurable protections in `config/membership.php`:
 - adding a member, or changing a member's role, to a role above the actor's;
 - changing the role of, or removing, a member whose current role is above the actor's. An actor acting on their own membership is not compared with it.
 
+A role change ranks the actor, the member's current role and the new role on the same scale: the new role's enum when it is a `MembershipRole`, `membership.roles` otherwise. A removal has no new role, so it ranks from `membership.roles`: with this guard on, the actor's role and the removed member's role both need a level there, enum or not. A role without one is refused with `UnsupportedRoleHierarchyException` naming the key.
+
 Both guards check the `$actor` you pass. **Without an `$actor`, neither guard runs**: the call is treated as a system operation (a seeder, a console command, a job) and is allowed. Pass the user making the request whenever there is one:
 
 ```php
@@ -404,7 +406,7 @@ $organization->updateMemberRole(
 );
 ```
 
-`prevent_removing_last_owner` and `prevent_removing_last_admin` count the remaining owners or admins inside the same transaction as the change, with the rows locked for update, so two concurrent removals cannot both pass.
+`prevent_removing_last_owner` and `prevent_removing_last_admin` refuse a removal or role change that leaves the entity without an owner or an admin. Moving to another role of the same set is allowed. They count inside the same transaction as the change. Every action locks the entity's owner and admin rows for update first, in key order, so concurrent actions on the same entity take their locks in the same order and a second removal counts after the first has committed.
 
 ## Configuration
 
@@ -481,6 +483,8 @@ $membership->trashed();             // true if soft deleted
 
 $organization->addMember($user, 'member'); // restores the soft-deleted row
 ```
+
+Restoring on `addMember()` updates the existing row: Eloquent fires `updated`, not `created`. `MemberAdded` is dispatched as for any addition.
 
 ## Philosophy
 

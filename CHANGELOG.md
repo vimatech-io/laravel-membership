@@ -19,12 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `hasRoleAtLeast()` and the self-demotion and role-escalation guards no longer rank the two roles of a comparison from two different tables. The stored role, a string, was ranked from `membership.roles`, while a required role passed as an enum was ranked by its own `level()`: with enum levels 3, 2 and 1 and the default levels 100, 50 and 10, a plain member satisfied `hasRoleAtLeast($entity, Role::Admin)`. When either side is a `MembershipRole` enum, both sides are now ranked by that enum.
 - With `prevent_role_escalation` enabled, a role change by an actor who has no membership in the entity is refused. The guard returned silently in that case, so a member of another tenant could promote anyone.
-- With `prevent_role_escalation` enabled, an actor can no longer change the role of, or remove, a member whose current role is above their own. An admin could demote or remove an owner.
+- With `prevent_role_escalation` enabled, an actor can no longer change the role of, or remove, a member whose current role is above their own. An admin could demote or remove an owner. A role change ranks the member's current role on the new role's scale; a removal ranks from `membership.roles`.
 - With `prevent_role_escalation` enabled, `AddMember` and `RemoveMember` now check the actor they receive. It only reached the event: an admin could add an owner, and a non-member could add anyone.
 - `TransferOwnership` demotes every owner other than the new one. It demoted only the owner with the oldest `created_at`, so with two owners a transfer left two owners, and the owner picked within the same second was arbitrary. `OwnershipTransferred` is dispatched once per demoted owner.
 - `TransferOwnership` no longer throws a `TypeError` when the previous owner's member record was deleted. Ownership of such an entity could never be transferred.
-- With soft deletes enabled, a removed member can be added again. The unique index on member and entity ignores `deleted_at`, so the insert failed; the soft-deleted row is now restored with the new role, `joined_at`, inviter and metadata. No schema change is needed.
-- The last-owner and last-admin guards count inside the transaction that writes the change, with the rows locked for update. They counted before the transaction opened, so two concurrent removals or demotions could both pass and leave the entity without an owner.
+- With soft deletes enabled, a removed member can be added again. The unique index on member and entity ignores `deleted_at`, so the insert failed; the soft-deleted row is now restored with the new role, `joined_at`, inviter and metadata. No schema change is needed. The restore updates the existing row, so Eloquent fires `updated` for it, not `created`.
+- The last-owner and last-admin guards count inside the transaction that writes the change. Every action first locks the entity's owner and admin rows, in key order, then the row it changes. The guards counted before the transaction opened, so two concurrent removals or demotions could both pass and leave the entity without an owner.
+- The last owner or admin can move to another role of the same set (for example between two roles listed in `membership.owner_roles`). Any role change of the last member of the set was refused.
 - Actions open their transaction on the connection of the configured membership model. They used the default connection, which a membership model on another connection never joined.
 - The membership lookup cache is cleared whenever a `Membership` model is created, updated, deleted, restored or force deleted. Only the package actions cleared it, so a change made through the model kept answering from the previous lookup until the end of the request.
 - `MemberAdded`, `MemberRemoved`, `MemberRoleUpdated` and `OwnershipTransferred` are dispatched after the transaction commits, and not at all if it rolls back. They were dispatched inside it, so listeners acted on changes that a rollback later undid.
@@ -35,15 +36,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `composer.json`: the package `homepage` now points to `https://vimatech.io/open-source/`, and the author entry carries a `homepage` (`https://adelzemzemi.com/`). Packagist metadata only, no code change.
 - `composer.json` requires `laravel/framework` instead of separate `illuminate/*` components. The package uses `Illuminate\Foundation\Events\Dispatchable` and helpers such as `config()`, `app()`, `config_path()` and `database_path()`, which only the framework ships. A Laravel application already has it, so nothing changes there; a project with only `illuminate/*` components could install the package and then fail at runtime, and is now refused at install.
 
+- `AddMember`, `RemoveMember`, `UpdateMemberRole`, `TransferOwnership` and `EnsureRoleCanBeChanged` take different constructor dependencies. Resolve them from the container (`app(AddMember::class)`), as the documented API does; code that builds them with `new` must be updated.
+- `EnsureNotLastOwner::execute()` and `EnsureNotLastAdmin::execute()` accept the new role as an optional second argument, and `EnsureSingleOwner::execute()` the membership being changed as an optional third argument. Existing calls are unaffected.
+
 ### Deprecated
 
 - `InvalidRoleException`. The package never throws it. It will be removed in 2.0.0.
+- `FindMembership::forget()`. Nothing calls it since a `Membership` model clears its own cache entry when written. It will be removed in 2.0.0.
 
 ### Upgrading
 
 - With the default configuration (`prevent_role_escalation` off, `allow_multiple_owners` on, roles as plain strings or as an enum whose levels match `membership.roles`), nothing changes for code that calls the package.
 - If your `MembershipRole` enum declares levels different from `membership.roles`, `hasRoleAtLeast()` and the guards now follow the enum. A stored role that is not a case of the enum it is compared to now throws `UnsupportedRoleHierarchyException` instead of being ranked from `membership.roles`.
 - If you enabled `prevent_role_escalation`, it now also refuses actors who are not members of the entity, and changes or removals that target a member ranked above the actor, on `addMember()`, `updateMemberRole()` and `removeMember()`. Calls without an `$actor` are still not checked.
+- If you enabled `prevent_role_escalation` and your roles enum declares a role that `membership.roles` does not list, add that role to `membership.roles`: a removal on behalf of an actor ranks from there, and a role missing from it now throws `UnsupportedRoleHierarchyException` where the removal used to go through unchecked.
+- If you listen to Eloquent `created` on memberships, a member added back after a soft delete fires `updated` instead.
 - A listener on a membership event that throws no longer rolls the change back: the change is committed before the event is dispatched. Move a veto into your own validation before calling the package.
 - If you hold more than one owner per entity, `TransferOwnership` now demotes all of them, and your `OwnershipTransferred` listeners run once per demoted owner.
 - If you wrote memberships through the query builder (`Membership::query()->update(...)`), call `app(FindMembership::class)->flush()` afterwards: a bulk write fires no model event and leaves cached lookups in place.
