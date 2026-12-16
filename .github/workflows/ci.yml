@@ -57,6 +57,12 @@ jobs:
         if: matrix.stability == 'prefer-lowest'
         run: composer config policy.advisories.block false
 
+      # Analysis runs on prefer-stable only, and Larastan's own Laravel
+      # requirement would otherwise lift the lowest bound under test.
+      - name: Leave the analysis tools out of the lowest bounds
+        if: matrix.stability == 'prefer-lowest'
+        run: composer remove --dev larastan/larastan phpstan/phpstan --no-update
+
       - name: Install dependencies
         run: |
           composer require "orchestra/testbench:${{ matrix.testbench }}" "pestphp/pest:${{ matrix.pest }}" --no-interaction --no-update --dev

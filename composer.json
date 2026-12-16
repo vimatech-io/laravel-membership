@@ -22,11 +22,11 @@
         "laravel/framework": "^12.0|^13.0"
     },
     "require-dev": {
-        "larastan/larastan": "^3.0",
+        "larastan/larastan": "^3.16",
         "laravel/pint": "^1.0",
         "orchestra/testbench": "^10.0 || ^11.0",
         "pestphp/pest": "^3.0 || ^4.0",
-        "phpstan/phpstan": "^2.1.24"
+        "phpstan/phpstan": "^2.4"
     },
     "autoload": {
         "psr-4": {
