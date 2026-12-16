@@ -106,3 +106,19 @@ it('restores a soft-deleted membership on a model that does not list deleted_at 
     expect($membership->trashed())->toBeFalse()
         ->and($this->organization->hasMember($this->user))->toBeTrue();
 });
+
+it('fires the updated model event, not created, when a soft-deleted member is added again', function () {
+    $this->organization->addMember($this->user, OrganizationRole::Admin);
+    $this->organization->removeMember($this->user);
+    $fired = [];
+    Membership::created(function () use (&$fired) {
+        $fired[] = 'created';
+    });
+    Membership::updated(function () use (&$fired) {
+        $fired[] = 'updated';
+    });
+
+    $this->organization->addMember($this->user, OrganizationRole::Member);
+
+    expect($fired)->toBe(['updated']);
+});

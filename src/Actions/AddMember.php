@@ -60,11 +60,7 @@ final class AddMember
 
             $this->ensureSingleOwner->execute($membershipable, $attributes['role']);
 
-            if ($existing) {
-                $existing->fill($attributes);
-                $existing->{$existing->getDeletedAtColumn()} = null;
-                $existing->save();
-            }
+            $existing?->fill($attributes)->restore();
 
             $membership = $existing ?? $model::create([
                 'member_type' => $member->getMorphClass(),
