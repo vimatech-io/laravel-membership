@@ -111,3 +111,14 @@ it('makes a co-owner the sole owner, whichever owner was added first', function 
     expect(roleOf($this->owner, $this->organization))->toBe('owner')
         ->and(roleOf($secondOwner, $this->organization))->toBe('admin');
 });
+
+it('promotes the new owner of an entity that has none, without needing a demotion role', function () {
+    config(['membership.admin_roles' => ['owner']]);
+    Membership::query()->forMember($this->owner)->forMembershipable($this->organization)->delete();
+    Event::fake([OwnershipTransferred::class]);
+
+    $this->transfer->execute($this->organization, $this->member);
+
+    expect(roleOf($this->member, $this->organization))->toBe('owner');
+    Event::assertDispatched(OwnershipTransferred::class, fn (OwnershipTransferred $event) => $event->previousOwnerMembership->is($event->newOwnerMembership));
+});

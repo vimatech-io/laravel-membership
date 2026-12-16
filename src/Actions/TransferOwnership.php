@@ -39,21 +39,24 @@ final class TransferOwnership
                 ->lockForUpdate()
                 ->get();
 
-            if ($previousOwnerMemberships->isEmpty() && in_array($newOwnerMembership->role, $ownerRoles, true)) {
-                throw CannotTransferOwnershipException::toCurrentOwner();
+            if ($previousOwnerMemberships->isEmpty()) {
+                if (in_array($newOwnerMembership->role, $ownerRoles, true)) {
+                    throw CannotTransferOwnershipException::toCurrentOwner();
+                }
+
+                $newOwnerMembership->update(['role' => $ownerRole]);
+                OwnershipTransferred::dispatch($newOwnerMembership, $newOwnerMembership, $actor);
+
+                return;
             }
 
-            $demoteToRole = $previousOwnerMemberships->isEmpty() ? null : $this->demotionRole($ownerRoles);
+            $demoteToRole = $this->demotionRole($ownerRoles);
 
             foreach ($previousOwnerMemberships as $previousOwnerMembership) {
                 $previousOwnerMembership->update(['role' => $demoteToRole]);
             }
 
             $newOwnerMembership->update(['role' => $ownerRole]);
-
-            if ($previousOwnerMemberships->isEmpty()) {
-                OwnershipTransferred::dispatch($newOwnerMembership, $newOwnerMembership, $actor);
-            }
 
             foreach ($previousOwnerMemberships as $previousOwnerMembership) {
                 OwnershipTransferred::dispatch($previousOwnerMembership, $newOwnerMembership, $actor);
