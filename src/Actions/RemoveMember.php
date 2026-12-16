@@ -26,7 +26,7 @@ final class RemoveMember
         $model = Membership::configuredClass();
 
         return MembershipLock::forEntity($membershipable, function () use ($model, $membershipable, $member, $actor): bool {
-            $this->ensureActorRankAllows->anyChange($membershipable, $actor);
+            $this->ensureActorRankAllows->ensureActorIsMember($membershipable, $actor);
 
             $membership = $model::query()
                 ->forMember($member)

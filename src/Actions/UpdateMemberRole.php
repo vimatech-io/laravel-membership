@@ -32,7 +32,7 @@ final class UpdateMemberRole
         $model = Membership::configuredClass();
 
         return MembershipLock::forEntity($membershipable, function () use ($model, $membershipable, $member, $role, $actor): Membership {
-            $this->ensureActorRankAllows->anyChange($membershipable, $actor);
+            $this->ensureActorRankAllows->ensureActorIsMember($membershipable, $actor);
 
             $membership = $model::query()
                 ->forMember($member)

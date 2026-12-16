@@ -16,7 +16,7 @@ final class EnsureActorRankAllows
         private readonly RoleComparator $roleComparator,
     ) {}
 
-    public function anyChange(Model $membershipable, ?Model $actor): void
+    public function ensureActorIsMember(Model $membershipable, ?Model $actor): void
     {
         if (! $actor || ! $this->enabled()) {
             return;
