@@ -114,7 +114,7 @@ class Membership extends Model
 
     protected function runSoftDelete(): void
     {
-        $query = $this->setKeysForSaveQuery($this->newModelQuery());
+        $query = $this->newModelQuery()->where($this->getKeyName(), $this->getKeyForSaveQuery());
 
         $time = $this->freshTimestamp();
         $columns = [$this->getDeletedAtColumn() => $this->fromDateTime($time)];
