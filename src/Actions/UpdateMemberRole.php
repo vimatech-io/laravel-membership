@@ -47,8 +47,8 @@ final class UpdateMemberRole
             }
 
             $this->ensureRoleCanBeChanged->execute($membership, $role, $actor);
-            $this->ensureNotLastOwner->execute($membership);
-            $this->ensureNotLastAdmin->execute($membership);
+            $this->ensureNotLastOwner->execute($membership, $newRole);
+            $this->ensureNotLastAdmin->execute($membership, $newRole);
 
             $this->ensureSingleOwner->execute($membershipable, $newRole, $membership);
 

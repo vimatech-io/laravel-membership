@@ -10,7 +10,7 @@ use Vimatech\Membership\Support\MembershipLock;
 
 final class EnsureNotLastOwner
 {
-    public function execute(Membership $membership): void
+    public function execute(Membership $membership, ?string $newRole = null): void
     {
         if (! config('membership.guards.prevent_removing_last_owner', true)) {
             return;
@@ -18,7 +18,7 @@ final class EnsureNotLastOwner
 
         $ownerRoles = config('membership.owner_roles', ['owner']);
 
-        if (! in_array($membership->role, $ownerRoles)) {
+        if (! in_array($membership->role, $ownerRoles, true) || in_array($newRole, $ownerRoles, true)) {
             return;
         }
 
