@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 use Vimatech\Membership\Models\Membership;
+use Vimatech\Membership\Tests\Fixtures\FillableMembership;
 use Vimatech\Membership\Tests\Fixtures\Organization;
 use Vimatech\Membership\Tests\Fixtures\OrganizationRole;
 use Vimatech\Membership\Tests\Fixtures\User;
@@ -93,4 +94,15 @@ it('answers from the database after a membership is force deleted', function () 
     $membership->forceDelete();
 
     expect($this->organization->hasMember($this->user))->toBeFalse();
+});
+
+it('restores a soft-deleted membership on a model that does not list deleted_at as fillable', function () {
+    config()->set('membership.models.membership', FillableMembership::class);
+    $this->organization->addMember($this->user, OrganizationRole::Admin);
+    $this->organization->removeMember($this->user);
+
+    $membership = $this->organization->addMember($this->user, OrganizationRole::Member);
+
+    expect($membership->trashed())->toBeFalse()
+        ->and($this->organization->hasMember($this->user))->toBeTrue();
 });
