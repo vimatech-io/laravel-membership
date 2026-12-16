@@ -58,9 +58,7 @@ final class AddMember
 
             $this->ensureSingleOwner->execute($membershipable, $attributes['role']);
 
-            $existing?->fill($attributes)->restore();
-
-            $membership = $existing ?? $model::create([
+            $membership = $existing?->fill($attributes) ?? new $model([
                 'member_type' => $member->getMorphClass(),
                 'member_id' => $member->getKey(),
                 'membershipable_type' => $membershipable->getMorphClass(),
@@ -68,7 +66,11 @@ final class AddMember
                 ...$attributes,
             ]);
 
-            MemberAdded::dispatch($membership, $actor);
+            $added = $existing ? $membership->restore() : $membership->save();
+
+            if ($added) {
+                MemberAdded::dispatch($membership, $actor);
+            }
 
             return $membership;
         });

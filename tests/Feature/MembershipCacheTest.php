@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+use Illuminate\Support\Facades\Event;
+use Vimatech\Membership\Events\MemberAdded;
+use Vimatech\Membership\Models\Membership;
 use Vimatech\Membership\Tests\Fixtures\Organization;
 use Vimatech\Membership\Tests\Fixtures\User;
 
@@ -49,4 +52,17 @@ it('forgets the previous member when a membership is moved to another member', f
 
     expect($this->user->isMemberOf($this->organization))->toBeFalse()
         ->and($other->isMemberOf($this->organization))->toBeTrue();
+});
+
+it('does not announce a member whose insert a model listener vetoed', function () {
+    $announced = false;
+    Event::listen(MemberAdded::class, function () use (&$announced) {
+        $announced = true;
+    });
+    Membership::creating(fn () => false);
+
+    $membership = $this->organization->addMember($this->user, 'member');
+
+    expect($membership->exists)->toBeFalse()
+        ->and($announced)->toBeFalse();
 });
