@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Vimatech\Membership\Events\MemberAdded;
 use Vimatech\Membership\Exceptions\AlreadyMemberException;
 use Vimatech\Membership\Models\Membership;
+use Vimatech\Membership\Support\MembershipLock;
 use Vimatech\Membership\Support\RoleComparator;
 
 final class AddMember
@@ -34,6 +35,8 @@ final class AddMember
         $model = config('membership.models.membership', Membership::class);
 
         return (new $model)->getConnection()->transaction(function () use ($model, $membershipable, $member, $role, $invitedBy, $metadata, $actor) {
+            MembershipLock::ownersAndAdmins($membershipable);
+
             $existing = $model::query()
                 ->withoutGlobalScope(SoftDeletingScope::class)
                 ->forMember($member)

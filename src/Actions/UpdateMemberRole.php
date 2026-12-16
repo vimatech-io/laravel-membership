@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Vimatech\Membership\Events\MemberRoleUpdated;
 use Vimatech\Membership\Exceptions\MembershipNotFoundException;
 use Vimatech\Membership\Models\Membership;
+use Vimatech\Membership\Support\MembershipLock;
 use Vimatech\Membership\Support\RoleComparator;
 
 final class UpdateMemberRole
@@ -30,6 +31,8 @@ final class UpdateMemberRole
         $model = config('membership.models.membership', Membership::class);
 
         return (new $model)->getConnection()->transaction(function () use ($model, $membershipable, $member, $role, $actor) {
+            MembershipLock::ownersAndAdmins($membershipable);
+
             $membership = $model::query()
                 ->forMember($member)
                 ->forMembershipable($membershipable)

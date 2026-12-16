@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Vimatech\Membership\Events\MemberRemoved;
 use Vimatech\Membership\Exceptions\MembershipNotFoundException;
 use Vimatech\Membership\Models\Membership;
+use Vimatech\Membership\Support\MembershipLock;
 
 final class RemoveMember
 {
@@ -25,6 +26,8 @@ final class RemoveMember
         $model = config('membership.models.membership', Membership::class);
 
         return (new $model)->getConnection()->transaction(function () use ($model, $membershipable, $member, $actor) {
+            MembershipLock::ownersAndAdmins($membershipable);
+
             $membership = $model::query()
                 ->forMember($member)
                 ->forMembershipable($membershipable)

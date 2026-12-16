@@ -9,6 +9,7 @@ use Vimatech\Membership\Events\OwnershipTransferred;
 use Vimatech\Membership\Exceptions\CannotTransferOwnershipException;
 use Vimatech\Membership\Exceptions\MembershipNotFoundException;
 use Vimatech\Membership\Models\Membership;
+use Vimatech\Membership\Support\MembershipLock;
 
 final class TransferOwnership
 {
@@ -22,6 +23,8 @@ final class TransferOwnership
         $ownerRole = $ownerRoles[0] ?? throw CannotTransferOwnershipException::withoutOwnerRole();
 
         (new $model)->getConnection()->transaction(function () use ($model, $ownerRoles, $ownerRole, $membershipable, $newOwner, $actor) {
+            MembershipLock::ownersAndAdmins($membershipable);
+
             $newOwnerMembership = $model::query()
                 ->forMember($newOwner)
                 ->forMembershipable($membershipable)

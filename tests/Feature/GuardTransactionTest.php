@@ -6,6 +6,7 @@ use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Events\TransactionBeginning;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
+use Vimatech\Membership\Actions\TransferOwnership;
 use Vimatech\Membership\Tests\Fixtures\Organization;
 use Vimatech\Membership\Tests\Fixtures\SecondaryMembership;
 use Vimatech\Membership\Tests\Fixtures\User;
@@ -24,30 +25,37 @@ beforeEach(function () {
     DB::setDefaultConnection('testing');
 
     $this->organization = Organization::create(['name' => 'Acme']);
-    $this->first = User::create(['name' => 'First']);
     $this->second = User::create(['name' => 'Second']);
-    $this->organization->addMember($this->first, 'owner');
+    $this->newcomer = User::create(['name' => 'Newcomer']);
+    $this->organization->addMember(User::create(['name' => 'First']), 'owner');
     $this->organization->addMember($this->second, 'owner');
 
     $this->transactions = [];
-    $this->guardReads = [];
+    $this->membershipReads = [];
     Event::listen(TransactionBeginning::class, fn (TransactionBeginning $e) => $this->transactions[] = $e->connectionName);
     Event::listen(QueryExecuted::class, function (QueryExecuted $query) {
-        if (str_starts_with($query->sql, 'select') && str_contains($query->sql, '"role" in')) {
-            $this->guardReads[] = [$query->connectionName, $query->connection->transactionLevel()];
+        if ($query->connectionName === 'secondary' && str_starts_with($query->sql, 'select')) {
+            $this->membershipReads[] = ['level' => $query->connection->transactionLevel(), 'bindings' => $query->bindings];
         }
     });
 });
 
-dataset('guarded changes', [
-    'remove' => [fn (Organization $o, User $u) => $o->removeMember($u)],
-    'demote' => [fn (Organization $o, User $u) => $o->updateMemberRole($u, 'member')],
+dataset('membership changes', [
+    'add' => [fn (Organization $o, User $second, User $newcomer) => $o->addMember($newcomer, 'member')],
+    'remove' => [fn (Organization $o, User $second, User $newcomer) => $o->removeMember($second)],
+    'demote' => [fn (Organization $o, User $second, User $newcomer) => $o->updateMemberRole($second, 'member')],
+    'transfer' => [fn (Organization $o, User $second, User $newcomer) => app(TransferOwnership::class)->execute($o, $second)],
 ]);
 
-it('counts the remaining owners and admins inside a transaction on the membership connection', function (Closure $change) {
-    $change($this->organization, $this->second);
+it('reads memberships only inside one transaction on the membership model connection', function (Closure $change) {
+    $change($this->organization, $this->second, $this->newcomer);
 
     expect($this->transactions)->toBe(['secondary'])
-        ->and($this->guardReads)->toHaveCount(2)
-        ->and($this->guardReads)->each->toBe(['secondary', 1]);
-})->with('guarded changes');
+        ->and(collect($this->membershipReads)->pluck('level')->unique()->values()->all())->toBe([1]);
+})->with('membership changes');
+
+it('reads the owner and admin rows before any other membership row', function (Closure $change) {
+    $change($this->organization, $this->second, $this->newcomer);
+
+    expect($this->membershipReads[0]['bindings'])->toContain('owner', 'admin');
+})->with('membership changes');
