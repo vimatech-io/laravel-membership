@@ -35,6 +35,8 @@ final class AddMember
         $model = config('membership.models.membership', Membership::class);
 
         return MembershipLock::forEntity($membershipable, function () use ($model, $membershipable, $member, $role, $invitedBy, $metadata, $actor): Membership {
+            $this->ensureActorRankAllows->addition($membershipable, $role, $actor);
+
             $existing = $model::query()
                 ->withoutGlobalScope(SoftDeletingScope::class)
                 ->forMember($member)
@@ -44,8 +46,6 @@ final class AddMember
             if ($existing && ! $existing->trashed()) {
                 throw new AlreadyMemberException;
             }
-
-            $this->ensureActorRankAllows->addition($membershipable, $role, $actor);
 
             $attributes = [
                 'role' => $this->roleComparator->normalize($role),

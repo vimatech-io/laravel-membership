@@ -20,6 +20,7 @@ final class UpdateMemberRole
         private readonly EnsureNotLastAdmin $ensureNotLastAdmin,
         private readonly EnsureRoleCanBeChanged $ensureRoleCanBeChanged,
         private readonly EnsureSingleOwner $ensureSingleOwner,
+        private readonly EnsureActorRankAllows $ensureActorRankAllows,
     ) {}
 
     public function execute(
@@ -31,6 +32,8 @@ final class UpdateMemberRole
         $model = config('membership.models.membership', Membership::class);
 
         return MembershipLock::forEntity($membershipable, function () use ($model, $membershipable, $member, $role, $actor): Membership {
+            $this->ensureActorRankAllows->anyChange($membershipable, $actor);
+
             $membership = $model::query()
                 ->forMember($member)
                 ->forMembershipable($membershipable)
@@ -39,11 +42,12 @@ final class UpdateMemberRole
             $newRole = $this->roleComparator->normalize($role);
             $oldRole = $membership->role;
 
+            $this->ensureRoleCanBeChanged->execute($membership, $role, $actor);
+
             if ($oldRole === $newRole) {
                 return $membership;
             }
 
-            $this->ensureRoleCanBeChanged->execute($membership, $role, $actor);
             $this->ensureNotLastOwner->execute($membership, $newRole);
             $this->ensureNotLastAdmin->execute($membership, $newRole);
 

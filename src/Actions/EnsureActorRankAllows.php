@@ -16,6 +16,15 @@ final class EnsureActorRankAllows
         private readonly RoleComparator $roleComparator,
     ) {}
 
+    public function anyChange(Model $membershipable, ?Model $actor): void
+    {
+        if (! $actor || ! $this->enabled()) {
+            return;
+        }
+
+        $this->actorRole($membershipable->getMorphClass(), $membershipable->getKey(), $actor);
+    }
+
     public function addition(Model $membershipable, string|BackedEnum $role, ?Model $actor): void
     {
         if (! $actor || ! $this->enabled()) {

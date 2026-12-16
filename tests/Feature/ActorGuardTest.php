@@ -145,3 +145,28 @@ it('refuses a self-promotion above the actor role', function () {
     expect(fn () => $this->organization->updateMemberRole($this->member, 'admin', actor: $this->member))
         ->toThrow(RoleEscalationException::class);
 });
+
+it('does not tell an outsider who is already a member', function () {
+    expect(fn () => $this->organization->addMember($this->member, 'member', actor: $this->outsider))
+        ->toThrow(RoleEscalationException::class, 'not a member');
+});
+
+it('does not tell an outsider who is not a member', function () {
+    $stranger = User::create(['name' => 'Stranger']);
+
+    expect(fn () => $this->organization->removeMember($stranger, actor: $this->outsider))
+        ->toThrow(RoleEscalationException::class, 'not a member');
+
+    expect(fn () => $this->organization->updateMemberRole($stranger, 'member', actor: $this->outsider))
+        ->toThrow(RoleEscalationException::class, 'not a member');
+});
+
+it('does not return a membership to an outsider who guesses its current role', function () {
+    expect(fn () => $this->organization->updateMemberRole($this->owner, 'owner', actor: $this->outsider))
+        ->toThrow(RoleEscalationException::class, 'not a member');
+});
+
+it('does not return the membership of a member who outranks the actor', function () {
+    expect(fn () => $this->organization->updateMemberRole($this->owner, 'owner', actor: $this->admin))
+        ->toThrow(RoleEscalationException::class, 'outranks');
+});
