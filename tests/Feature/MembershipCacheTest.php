@@ -39,3 +39,14 @@ it('answers from the database after a membership model is created directly', fun
 
     expect($this->user->isMemberOf($this->organization))->toBeTrue();
 });
+
+it('forgets the previous member when a membership is moved to another member', function () {
+    $membership = $this->organization->addMember($this->user, 'admin');
+    $other = User::create(['name' => 'Other']);
+    expect($this->user->isMemberOf($this->organization))->toBeTrue();
+
+    $membership->update(['member_id' => $other->getKey()]);
+
+    expect($this->user->isMemberOf($this->organization))->toBeFalse()
+        ->and($other->isMemberOf($this->organization))->toBeTrue();
+});
