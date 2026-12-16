@@ -14,7 +14,7 @@ final class RemoveMember
     public function __construct(
         private readonly EnsureNotLastOwner $ensureNotLastOwner,
         private readonly EnsureNotLastAdmin $ensureNotLastAdmin,
-        private readonly EnsureActorOutranks $ensureActorOutranks,
+        private readonly EnsureActorRankAllows $ensureActorRankAllows,
     ) {}
 
     public function execute(
@@ -31,7 +31,7 @@ final class RemoveMember
                 ->lockForUpdate()
                 ->first() ?? throw new MembershipNotFoundException;
 
-            $this->ensureActorOutranks->canRemove($membership, $actor);
+            $this->ensureActorRankAllows->removal($membership, $actor);
             $this->ensureNotLastOwner->execute($membership);
             $this->ensureNotLastAdmin->execute($membership);
 

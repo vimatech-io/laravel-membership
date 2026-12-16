@@ -10,13 +10,13 @@ use Vimatech\Membership\Exceptions\RoleEscalationException;
 use Vimatech\Membership\Models\Membership;
 use Vimatech\Membership\Support\RoleComparator;
 
-final class EnsureActorOutranks
+final class EnsureActorRankAllows
 {
     public function __construct(
         private readonly RoleComparator $roleComparator,
     ) {}
 
-    public function canAdd(Model $membershipable, string|BackedEnum $role, ?Model $actor): void
+    public function addition(Model $membershipable, string|BackedEnum $role, ?Model $actor): void
     {
         if (! $actor || ! $this->enabled()) {
             return;
@@ -27,7 +27,7 @@ final class EnsureActorOutranks
         $this->ensureAtLeast($actorRole, $role);
     }
 
-    public function canChangeRole(Membership $target, string|BackedEnum $newRole, ?Model $actor): void
+    public function roleChange(Membership $target, string|BackedEnum $newRole, ?Model $actor): void
     {
         if (! $actor || ! $this->enabled()) {
             return;
@@ -35,11 +35,11 @@ final class EnsureActorOutranks
 
         $actorRole = $this->actorRole($target->membershipable_type, $target->membershipable_id, $actor);
 
-        $this->ensureOutranksTarget($actorRole, $target, $actor);
+        $this->ensureNotOutrankedByTarget($actorRole, $target, $actor);
         $this->ensureAtLeast($actorRole, $newRole);
     }
 
-    public function canRemove(Membership $target, ?Model $actor): void
+    public function removal(Membership $target, ?Model $actor): void
     {
         if (! $actor || ! $this->enabled()) {
             return;
@@ -47,7 +47,7 @@ final class EnsureActorOutranks
 
         $actorRole = $this->actorRole($target->membershipable_type, $target->membershipable_id, $actor);
 
-        $this->ensureOutranksTarget($actorRole, $target, $actor);
+        $this->ensureNotOutrankedByTarget($actorRole, $target, $actor);
     }
 
     private function enabled(): bool
@@ -68,11 +68,9 @@ final class EnsureActorOutranks
         return $role ?? throw RoleEscalationException::actorNotMember();
     }
 
-    private function ensureOutranksTarget(string $actorRole, Membership $target, Model $actor): void
+    private function ensureNotOutrankedByTarget(string $actorRole, Membership $target, Model $actor): void
     {
-        $actsOnItself = $target->member_type === $actor->getMorphClass() && $target->member_id == $actor->getKey();
-
-        if (! $actsOnItself && ! $this->roleComparator->isAtLeast($actorRole, $target->role)) {
+        if (! $target->isHeldBy($actor) && ! $this->roleComparator->isAtLeast($actorRole, $target->role)) {
             throw RoleEscalationException::targetOutranksActor();
         }
     }

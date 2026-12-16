@@ -137,6 +137,12 @@ class Membership extends Model
         $this->fireModelEvent('trashed', false);
     }
 
+    public function isHeldBy(Model $member): bool
+    {
+        return $this->member_type === $member->getMorphClass()
+            && (string) $this->member_id === (string) $member->getKey();
+    }
+
     // Relations
 
     /** @return MorphTo<Model, $this> */

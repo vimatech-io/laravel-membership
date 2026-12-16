@@ -14,7 +14,7 @@ final class EnsureRoleCanBeChanged
 {
     public function __construct(
         private readonly RoleComparator $roleComparator,
-        private readonly EnsureActorOutranks $ensureActorOutranks,
+        private readonly EnsureActorRankAllows $ensureActorRankAllows,
     ) {}
 
     public function execute(Membership $membership, string|BackedEnum $newRole, ?Model $actor = null): void
@@ -24,7 +24,7 @@ final class EnsureRoleCanBeChanged
         }
 
         $this->checkSelfDemotion($membership, $newRole, $actor);
-        $this->ensureActorOutranks->canChangeRole($membership, $newRole, $actor);
+        $this->ensureActorRankAllows->roleChange($membership, $newRole, $actor);
     }
 
     private function checkSelfDemotion(Membership $membership, string|BackedEnum $newRole, Model $actor): void
@@ -33,10 +33,7 @@ final class EnsureRoleCanBeChanged
             return;
         }
 
-        $isSelf = $membership->member_type === $actor->getMorphClass()
-            && $membership->member_id == $actor->getKey();
-
-        if (! $isSelf) {
+        if (! $membership->isHeldBy($actor)) {
             return;
         }
 

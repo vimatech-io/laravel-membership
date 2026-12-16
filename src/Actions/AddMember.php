@@ -16,7 +16,7 @@ final class AddMember
 {
     public function __construct(
         private readonly RoleComparator $roleComparator,
-        private readonly EnsureActorOutranks $ensureActorOutranks,
+        private readonly EnsureActorRankAllows $ensureActorRankAllows,
         private readonly EnsureSingleOwner $ensureSingleOwner,
     ) {}
 
@@ -45,7 +45,7 @@ final class AddMember
                 throw new AlreadyMemberException;
             }
 
-            $this->ensureActorOutranks->canAdd($membershipable, $role, $actor);
+            $this->ensureActorRankAllows->addition($membershipable, $role, $actor);
 
             $attributes = [
                 'role' => $this->roleComparator->normalize($role),
