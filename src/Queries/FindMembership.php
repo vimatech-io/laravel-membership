@@ -28,6 +28,9 @@ final class FindMembership
             ->first();
     }
 
+    /**
+     * @deprecated 1.2.0 The model clears its own entry when written. Will be removed in 2.0.0.
+     */
     public function forget(Model $member, Model $membershipable): void
     {
         unset($this->cache[$this->cacheKey($member, $membershipable)]);
