@@ -187,7 +187,7 @@ $organization->addMember($user, OrganizationRole::Member, actor: $currentUser);
 
 With soft deletes enabled, adding a member whose membership was removed restores that row with the new role, `joined_at`, inviter and metadata.
 
-With `'allow_multiple_owners' => false`, adding a member with an owner role, or changing a member's role to one, throws `CannotAddMultipleOwnersException` when the entity already has an owner. A member who already holds an owner role may move to another one. The default is `true`. The check locks the entity's owner and admin rows, so it cannot serialise two concurrent additions to an entity that has neither: both would pass.
+With `'allow_multiple_owners' => false`, adding a member with an owner role, or changing a member's role to one, throws `CannotAddMultipleOwnersException` when the entity already has an owner. A member who already holds an owner role may move to another one. The default is `true`. Concurrent additions are checked one after the other (see Concurrency below), so two owners added at the same time cannot both pass.
 
 ### Remove a member
 
@@ -390,7 +390,7 @@ Guards are configurable protections in `config/membership.php`:
 
 `prevent_role_escalation` refuses, with `RoleEscalationException`:
 
-- any addition, role change or removal on behalf of an actor who is not a member of the entity;
+- any addition, role change or removal on behalf of an actor who is not a member of the entity. The actor is checked before anything about the target is read, so an outsider learns nothing about who is a member;
 - adding a member, or changing a member's role, to a role above the actor's;
 - changing the role of, or removing, a member whose current role is above the actor's. An actor acting on their own membership is not compared with it.
 
@@ -406,7 +406,19 @@ $organization->updateMemberRole(
 );
 ```
 
-`prevent_removing_last_owner` and `prevent_removing_last_admin` refuse a removal or role change that leaves the entity without an owner or an admin. Moving to another role of the same set is allowed. They count inside the same transaction as the change. Every action locks the entity's owner and admin rows for update first, in key order, so concurrent actions on the same entity take their locks in the same order and a second removal counts after the first has committed.
+`prevent_removing_last_owner` and `prevent_removing_last_admin` refuse a removal or role change that leaves the entity without an owner or an admin. Moving to another role of the same set is allowed. They count inside the same transaction as the change.
+
+## Concurrency
+
+Every action opens a transaction and locks the entity's own row (the `organizations` row of an organization, for example) for update before it reads any membership. Actions on the same entity therefore run one after the other, and the guards always count what the previous action committed. The entity row exists even when the entity has no membership yet, so two first members, or two owners with `allow_multiple_owners` set to `false`, cannot both pass.
+
+When the entity and the membership model use different connections, the package opens a transaction on each: the entity row stays locked while the membership transaction runs. The two commits are not atomic, but the entity transaction writes nothing.
+
+What this means for your own code:
+
+- In a transaction of your own, lock or update the entity row before you write its memberships. A transaction that writes memberships and then locks the entity can deadlock against a package action.
+- A deadlock is not retried. Inside a transaction you opened, a retry could not help: the database rolls back your whole transaction, and you receive the `QueryException` to retry it yourself.
+- An entity with no row (unsaved, or already deleted) has nothing to lock, so actions on it are not serialised.
 
 ## Configuration
 
@@ -414,6 +426,7 @@ $organization->updateMemberRole(
 // config/membership.php
 
 return [
+    // Membership or a class that extends it; anything else is refused
     'models' => [
         'membership' => \Vimatech\Membership\Models\Membership::class,
     ],

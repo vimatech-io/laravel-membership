@@ -8,7 +8,7 @@ use RuntimeException;
 
 final class UnsupportedRoleHierarchyException extends RuntimeException
 {
-    public function __construct(string $message = 'Role hierarchy is not supported for plain string roles without configured levels.')
+    public function __construct(string $message = 'A role cannot be ranked: give it a level in membership.roles, or compare it with a MembershipRole enum that declares it.')
     {
         parent::__construct($message);
     }
