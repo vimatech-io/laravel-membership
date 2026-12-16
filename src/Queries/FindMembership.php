@@ -20,7 +20,7 @@ final class FindMembership
             return $this->cache[$key];
         }
 
-        $model = config('membership.models.membership', Membership::class);
+        $model = Membership::configuredClass();
 
         return $this->cache[$key] = $model::query()
             ->forMember($member)

@@ -22,7 +22,7 @@ final class EnsureSingleOwner
             return;
         }
 
-        $model = config('membership.models.membership', Membership::class);
+        $model = Membership::configuredClass();
 
         $ownerExists = $model::query()
             ->forMembershipable($membershipable)

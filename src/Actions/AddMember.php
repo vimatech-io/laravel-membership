@@ -32,7 +32,7 @@ final class AddMember
         array $metadata = [],
         ?Model $actor = null,
     ): Membership {
-        $model = config('membership.models.membership', Membership::class);
+        $model = Membership::configuredClass();
 
         return MembershipLock::forEntity($membershipable, function () use ($model, $membershipable, $member, $role, $invitedBy, $metadata, $actor): Membership {
             $this->ensureActorRankAllows->addition($membershipable, $role, $actor);

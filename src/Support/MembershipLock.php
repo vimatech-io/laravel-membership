@@ -21,7 +21,7 @@ final class MembershipLock
      */
     public static function forEntity(Model $membershipable, Closure $callback): mixed
     {
-        $model = config('membership.models.membership', Membership::class);
+        $model = Membership::configuredClass();
         $memberships = (new $model)->getConnection();
         $entities = $membershipable->getConnection();
 

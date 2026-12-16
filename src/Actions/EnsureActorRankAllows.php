@@ -66,7 +66,7 @@ final class EnsureActorRankAllows
 
     private function actorRole(string $membershipableType, int|string $membershipableId, Model $actor): string
     {
-        $model = config('membership.models.membership', Membership::class);
+        $model = Membership::configuredClass();
 
         $role = $model::query()
             ->forMember($actor)

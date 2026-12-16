@@ -29,7 +29,7 @@ final class UpdateMemberRole
         string|BackedEnum $role,
         ?Model $actor = null,
     ): Membership {
-        $model = config('membership.models.membership', Membership::class);
+        $model = Membership::configuredClass();
 
         return MembershipLock::forEntity($membershipable, function () use ($model, $membershipable, $member, $role, $actor): Membership {
             $this->ensureActorRankAllows->anyChange($membershipable, $actor);

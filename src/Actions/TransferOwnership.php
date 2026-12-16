@@ -18,7 +18,7 @@ final class TransferOwnership
         Model $newOwner,
         ?Model $actor = null,
     ): void {
-        $model = config('membership.models.membership', Membership::class);
+        $model = Membership::configuredClass();
         $ownerRoles = config('membership.owner_roles', ['owner']);
         $ownerRole = $ownerRoles[0] ?? throw CannotTransferOwnershipException::withoutOwnerRole();
 

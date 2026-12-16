@@ -14,6 +14,8 @@ class KeyedMembership extends Membership
     {
         static::$keyedQueries++;
 
-        return parent::setKeysForSaveQuery($query);
+        parent::setKeysForSaveQuery($query);
+
+        return $query;
     }
 }

@@ -21,7 +21,7 @@ final class EnsureNotLastAdmin
             return;
         }
 
-        $model = config('membership.models.membership', Membership::class);
+        $model = Membership::configuredClass();
 
         $adminCount = $model::query()
             ->where('membershipable_type', $membership->membershipable_type)

@@ -21,7 +21,7 @@ final class EnsureNotLastOwner
             return;
         }
 
-        $model = config('membership.models.membership', Membership::class);
+        $model = Membership::configuredClass();
 
         $ownerCount = $model::query()
             ->where('membershipable_type', $membership->membershipable_type)

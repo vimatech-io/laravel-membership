@@ -268,3 +268,11 @@ it('uses string roles directly', function () {
     expect($membership->role)->toBe('editor')
         ->and($this->user->hasRole($this->organization, 'editor'))->toBeTrue();
 });
+
+it('refuses a configured membership model that does not extend Membership', function () {
+    config()->set('membership.models.membership', User::class);
+    $organization = Organization::create(['name' => 'Acme']);
+
+    expect(fn () => $organization->addMember(User::create(['name' => 'Adel']), 'member'))
+        ->toThrow(InvalidArgumentException::class, 'membership.models.membership');
+});

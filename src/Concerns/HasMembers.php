@@ -20,18 +20,25 @@ use Vimatech\Membership\Support\RoleComparator;
  */
 trait HasMembers
 {
+    /**
+     * @return MorphMany<Membership, $this>
+     */
     public function memberships(): MorphMany
     {
-        $model = config('membership.models.membership', Membership::class);
-
-        return $this->morphMany($model, 'membershipable');
+        return $this->morphMany(Membership::configuredClass(), 'membershipable');
     }
 
+    /**
+     * @return Collection<int, Model>
+     */
     public function members(): Collection
     {
         return $this->memberships()->with('member')->get()->pluck('member');
     }
 
+    /**
+     * @param  array<string, mixed>  $metadata
+     */
     public function addMember(
         Model $member,
         string|BackedEnum $role,
@@ -105,6 +112,9 @@ trait HasMembers
         return app(FindMembership::class)->execute($member, $this);
     }
 
+    /**
+     * @return Collection<int, Model>
+     */
     public function membersWithRole(string|BackedEnum $role): Collection
     {
         return $this->memberships()
@@ -114,6 +124,9 @@ trait HasMembers
             ->pluck('member');
     }
 
+    /**
+     * @return Collection<int, Model>
+     */
     public function admins(): Collection
     {
         return $this->memberships()
@@ -123,6 +136,9 @@ trait HasMembers
             ->pluck('member');
     }
 
+    /**
+     * @return Collection<int, Model>
+     */
     public function owners(): Collection
     {
         return $this->memberships()

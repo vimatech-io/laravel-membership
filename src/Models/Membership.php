@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Carbon;
+use InvalidArgumentException;
 use Vimatech\Membership\Queries\FindMembership;
 use Vimatech\Membership\Support\RoleComparator;
 
@@ -50,6 +51,20 @@ class Membership extends Model
         'joined_at' => 'datetime',
         'metadata' => 'array',
     ];
+
+    /**
+     * @return class-string<Membership>
+     */
+    public static function configuredClass(): string
+    {
+        $class = config('membership.models.membership', Membership::class);
+
+        if (! is_string($class) || ! is_a($class, Membership::class, true)) {
+            throw new InvalidArgumentException('membership.models.membership must name '.Membership::class.' or a class that extends it.');
+        }
+
+        return $class;
+    }
 
     public function getTable(): string
     {
