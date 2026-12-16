@@ -17,6 +17,7 @@ final class RemoveMember
         private readonly EnsureNotLastOwner $ensureNotLastOwner,
         private readonly EnsureNotLastAdmin $ensureNotLastAdmin,
         private readonly FindMembership $findMembership,
+        private readonly EnsureActorOutranks $ensureActorOutranks,
     ) {}
 
     public function execute(
@@ -35,6 +36,7 @@ final class RemoveMember
             throw new MembershipNotFoundException;
         }
 
+        $this->ensureActorOutranks->canRemove($membership, $actor);
         $this->ensureNotLastOwner->execute($membership);
         $this->ensureNotLastAdmin->execute($membership);
 

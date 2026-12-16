@@ -18,6 +18,7 @@ final class AddMember
     public function __construct(
         private readonly RoleComparator $roleComparator,
         private readonly FindMembership $findMembership,
+        private readonly EnsureActorOutranks $ensureActorOutranks,
     ) {}
 
     /**
@@ -41,6 +42,8 @@ final class AddMember
         if ($exists) {
             throw new AlreadyMemberException;
         }
+
+        $this->ensureActorOutranks->canAdd($membershipable, $role, $actor);
 
         DB::beginTransaction();
 

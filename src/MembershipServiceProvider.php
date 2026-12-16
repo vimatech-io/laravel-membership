@@ -7,6 +7,7 @@ namespace Vimatech\Membership;
 use Illuminate\Support\ServiceProvider;
 use InvalidArgumentException;
 use Vimatech\Membership\Actions\AddMember;
+use Vimatech\Membership\Actions\EnsureActorOutranks;
 use Vimatech\Membership\Actions\EnsureNotLastAdmin;
 use Vimatech\Membership\Actions\EnsureNotLastOwner;
 use Vimatech\Membership\Actions\EnsureRoleCanBeChanged;
@@ -29,6 +30,7 @@ final class MembershipServiceProvider extends ServiceProvider
         $this->app->scoped(EnsureNotLastOwner::class);
         $this->app->scoped(EnsureNotLastAdmin::class);
         $this->app->scoped(EnsureRoleCanBeChanged::class);
+        $this->app->scoped(EnsureActorOutranks::class);
     }
 
     public function boot(): void
