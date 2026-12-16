@@ -10,14 +10,12 @@ use Illuminate\Support\Facades\DB;
 use Vimatech\Membership\Events\MemberAdded;
 use Vimatech\Membership\Exceptions\AlreadyMemberException;
 use Vimatech\Membership\Models\Membership;
-use Vimatech\Membership\Queries\FindMembership;
 use Vimatech\Membership\Support\RoleComparator;
 
 final class AddMember
 {
     public function __construct(
         private readonly RoleComparator $roleComparator,
-        private readonly FindMembership $findMembership,
         private readonly EnsureActorOutranks $ensureActorOutranks,
     ) {}
 
@@ -59,8 +57,6 @@ final class AddMember
                 'invited_by_id' => $invitedBy?->getKey(),
                 'metadata' => $metadata ?: null,
             ]);
-
-            $this->findMembership->forget($member, $membershipable);
 
             MemberAdded::dispatch($membership, $actor);
 

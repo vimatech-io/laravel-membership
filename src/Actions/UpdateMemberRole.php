@@ -10,7 +10,6 @@ use Illuminate\Support\Facades\DB;
 use Vimatech\Membership\Events\MemberRoleUpdated;
 use Vimatech\Membership\Exceptions\MembershipNotFoundException;
 use Vimatech\Membership\Models\Membership;
-use Vimatech\Membership\Queries\FindMembership;
 use Vimatech\Membership\Support\RoleComparator;
 
 final class UpdateMemberRole
@@ -20,7 +19,6 @@ final class UpdateMemberRole
         private readonly EnsureNotLastOwner $ensureNotLastOwner,
         private readonly EnsureNotLastAdmin $ensureNotLastAdmin,
         private readonly EnsureRoleCanBeChanged $ensureRoleCanBeChanged,
-        private readonly FindMembership $findMembership,
     ) {}
 
     public function execute(
@@ -55,8 +53,6 @@ final class UpdateMemberRole
 
         try {
             $membership->update(['role' => $newRole]);
-
-            $this->findMembership->forget($member, $membershipable);
 
             MemberRoleUpdated::dispatch($membership, $oldRole, $newRole, $actor);
 

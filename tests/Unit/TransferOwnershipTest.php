@@ -78,3 +78,12 @@ it('refuses when no owner role is configured', function () {
 
     expect(roleOf($this->member, $this->organization))->toBe('member');
 });
+
+it('transfers ownership away from an owner whose member record was deleted', function () {
+    $this->owner->delete();
+
+    $this->transfer->execute($this->organization, $this->member);
+
+    expect(roleOf($this->member, $this->organization))->toBe('owner')
+        ->and(Membership::query()->forMembershipable($this->organization)->owners()->count())->toBe(1);
+});

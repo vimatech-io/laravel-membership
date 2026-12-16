@@ -33,6 +33,18 @@ final class FindMembership
         unset($this->cache[$this->cacheKey($member, $membershipable)]);
     }
 
+    public function forgetMembership(Membership $membership): void
+    {
+        foreach ([$membership->getRawOriginal(), $membership->getAttributes()] as $row) {
+            unset($this->cache[$this->key(
+                $row['member_type'] ?? '',
+                $row['member_id'] ?? '',
+                $row['membershipable_type'] ?? '',
+                $row['membershipable_id'] ?? '',
+            )]);
+        }
+    }
+
     public function flush(): void
     {
         $this->cache = [];
@@ -40,7 +52,11 @@ final class FindMembership
 
     private function cacheKey(Model $member, Model $membershipable): string
     {
-        return $member->getMorphClass().':'.$member->getKey()
-            .'|'.$membershipable->getMorphClass().':'.$membershipable->getKey();
+        return $this->key($member->getMorphClass(), $member->getKey(), $membershipable->getMorphClass(), $membershipable->getKey());
+    }
+
+    private function key(string $memberType, int|string $memberId, string $membershipableType, int|string $membershipableId): string
+    {
+        return $memberType.':'.$memberId.'|'.$membershipableType.':'.$membershipableId;
     }
 }

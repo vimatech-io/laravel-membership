@@ -55,12 +55,6 @@ final class TransferOwnership
 
             $newOwnerMembership->update(['role' => $ownerRole]);
 
-            $this->findMembership->forget($newOwner, $membershipable);
-
-            if ($currentOwnerMembership) {
-                $this->findMembership->forget($currentOwnerMembership->member, $membershipable);
-            }
-
             OwnershipTransferred::dispatch(
                 $currentOwnerMembership ?? $newOwnerMembership,
                 $newOwnerMembership,

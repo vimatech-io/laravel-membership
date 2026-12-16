@@ -62,3 +62,22 @@ it('trashed returns false when soft_deletes is disabled', function () {
 
     expect($membership->trashed())->toBeFalse();
 });
+
+it('answers from the database after a membership is restored', function () {
+    $this->organization->addMember($this->user, OrganizationRole::Admin);
+    $this->organization->removeMember($this->user);
+    expect($this->organization->hasMember($this->user))->toBeFalse();
+
+    Membership::withoutGlobalScopes()->forMember($this->user)->first()->restore();
+
+    expect($this->organization->hasMember($this->user))->toBeTrue();
+});
+
+it('answers from the database after a membership is force deleted', function () {
+    $membership = $this->organization->addMember($this->user, OrganizationRole::Admin);
+    expect($this->organization->hasMember($this->user))->toBeTrue();
+
+    $membership->forceDelete();
+
+    expect($this->organization->hasMember($this->user))->toBeFalse();
+});

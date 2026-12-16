@@ -9,14 +9,12 @@ use Illuminate\Support\Facades\DB;
 use Vimatech\Membership\Events\MemberRemoved;
 use Vimatech\Membership\Exceptions\MembershipNotFoundException;
 use Vimatech\Membership\Models\Membership;
-use Vimatech\Membership\Queries\FindMembership;
 
 final class RemoveMember
 {
     public function __construct(
         private readonly EnsureNotLastOwner $ensureNotLastOwner,
         private readonly EnsureNotLastAdmin $ensureNotLastAdmin,
-        private readonly FindMembership $findMembership,
         private readonly EnsureActorOutranks $ensureActorOutranks,
     ) {}
 
@@ -44,8 +42,6 @@ final class RemoveMember
 
         try {
             $deleted = $membership->delete();
-
-            $this->findMembership->forget($member, $membershipable);
 
             MemberRemoved::dispatch($membership, $actor);
 

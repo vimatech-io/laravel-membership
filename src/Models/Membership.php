@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Carbon;
+use Vimatech\Membership\Queries\FindMembership;
 
 /**
  * @property int $id
@@ -59,6 +60,9 @@ class Membership extends Model
         if (config('membership.soft_deletes', false)) {
             static::addGlobalScope(new SoftDeletingScope);
         }
+
+        static::saved(fn (Membership $membership) => app(FindMembership::class)->forgetMembership($membership));
+        static::deleted(fn (Membership $membership) => app(FindMembership::class)->forgetMembership($membership));
     }
 
     protected function performDeleteOnModel(): void
