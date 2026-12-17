@@ -77,6 +77,102 @@ jobs:
         if: matrix.stability == 'prefer-stable'
         run: composer analyse
 
+  # SQLite serialises every write transaction, so the tests job cannot tell
+  # whether the membership row locks hold. These run the race tests on
+  # engines with row locks.
+  concurrency-mysql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    name: Concurrency on MySQL
+
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: membership
+          MYSQL_DATABASE: membership
+          MYSQL_USER: membership
+          MYSQL_PASSWORD: membership
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, pdo_mysql, openssl
+          coverage: none
+
+      - name: Install dependencies
+        run: |
+          composer require "orchestra/testbench:11.*" "pestphp/pest:^4.0" --no-interaction --no-update --dev
+          composer update --prefer-stable --no-interaction
+
+      # The test skips itself without pcntl or a driver, which would hide the lock.
+      - name: Run the concurrency test
+        env:
+          MEMBERSHIP_TEST_DRIVER: mysql
+          MEMBERSHIP_TEST_HOST: 127.0.0.1
+          MEMBERSHIP_TEST_PORT: 3306
+          MEMBERSHIP_TEST_DATABASE: membership
+          MEMBERSHIP_TEST_USERNAME: membership
+          MEMBERSHIP_TEST_PASSWORD: membership
+        run: vendor/bin/pest tests/Feature/ConcurrencyTest.php --fail-on-skipped
+
+  concurrency-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    name: Concurrency on PostgreSQL
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: membership
+          POSTGRES_PASSWORD: membership
+          POSTGRES_DB: membership
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd=pg_isready
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, pdo_pgsql, openssl
+          coverage: none
+
+      - name: Install dependencies
+        run: |
+          composer require "orchestra/testbench:11.*" "pestphp/pest:^4.0" --no-interaction --no-update --dev
+          composer update --prefer-stable --no-interaction
+
+      # The test skips itself without pcntl or a driver, which would hide the lock.
+      - name: Run the concurrency test
+        env:
+          MEMBERSHIP_TEST_DRIVER: pgsql
+          MEMBERSHIP_TEST_HOST: 127.0.0.1
+          MEMBERSHIP_TEST_PORT: 5432
+          MEMBERSHIP_TEST_DATABASE: membership
+          MEMBERSHIP_TEST_USERNAME: membership
+          MEMBERSHIP_TEST_PASSWORD: membership
+        run: vendor/bin/pest tests/Feature/ConcurrencyTest.php --fail-on-skipped
+
   code-style:
     runs-on: ubuntu-latest
     name: Code style
