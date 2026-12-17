@@ -12,20 +12,20 @@
 [![Total Downloads](https://img.shields.io/packagist/dt/vimatech/laravel-membership.svg)](https://packagist.org/packages/vimatech/laravel-membership)
 [![License](https://img.shields.io/packagist/l/vimatech/laravel-membership.svg)](https://packagist.org/packages/vimatech/laravel-membership)
 
-Laravel Membership lets you attach members and roles to any Eloquent model: organizations, teams, projects, workspaces, communities, or anything else.
+Attach members and roles to any Eloquent model: organizations, teams, projects, workspaces, or anything else.
 
-It answers **who belongs to what** and **with which role**, nothing more.
+It answers two questions, **who belongs to what** and **with which role**, and nothing more.
 
 ## Why Laravel Membership?
 
-Most Laravel apps eventually need to answer:
+Sooner or later your app has to answer:
 
 - Who belongs to this organization?
 - What role does this user have in this project?
-- Can we prevent removing the last owner?
-- Can the same membership logic work for teams, projects and workspaces?
+- How do I stop someone removing the last owner?
+- Can teams, projects and workspaces share the same logic?
 
-Laravel Membership provides a small backend-only layer for that.
+This package is a small, backend-only layer for that.
 
 ## Feature Matrix
 
@@ -46,26 +46,18 @@ Laravel Membership provides a small backend-only layer for that.
 
 ## Laravel Membership vs Permissions
 
-Laravel Membership manages:
-- **who** belongs to **what**
-- **which role** they have
+Laravel Membership manages **who** belongs to **what**, and **which role** they have.
 
-Permission packages (like Spatie) manage:
-- **what** users **can do**
+Permission packages (like Spatie) manage **what** users **can do**.
 
-They are complementary, not competing.
+They work side by side.
 
 ## Use Cases
 
-- SaaS organizations
-- Teams
-- Projects
-- Workspaces
-- Communities
-- Collaborative apps
-- Multi-tenant applications
-- Agency client portals
-- Internal company tools
+- SaaS organizations and multi-tenant apps
+- Teams, projects and workspaces
+- Communities and collaborative apps
+- Agency client portals and internal tools
 
 ## Requirements
 
@@ -78,7 +70,7 @@ They are complementary, not competing.
 composer require vimatech/laravel-membership
 ```
 
-The package loads its own migration automatically, so a fresh application only needs:
+The package loads its own migration, so a fresh application only needs:
 
 ```bash
 php artisan migrate
@@ -92,9 +84,9 @@ php artisan vendor:publish --tag=membership-config
 
 ### Ordering the migration against your own
 
-The package migration has no timestamp prefix, so Laravel runs it after every timestamped migration your application ships. On a fresh database this fails if one of your own migrations alters `memberships`, or declares a foreign key to it: the table does not exist yet at that point.
+The package migration has no timestamp prefix, so Laravel runs it after all your timestamped migrations. On a fresh database this fails if one of your migrations alters `memberships` or points a foreign key at it, because the table does not exist yet.
 
-If that is your case, publish the migration under a name that sorts before your own, and stop the package from loading its copy:
+If that is your case, publish the migration under a name that sorts before yours, and stop the package from loading its own copy:
 
 ```bash
 php artisan vendor:publish --tag=membership-migrations
@@ -105,9 +97,9 @@ php artisan vendor:publish --tag=membership-migrations
 'run_migrations' => false,
 ```
 
-Do both. Publishing without disabling `run_migrations` runs the migration twice and fails with `table "memberships" already exists`. Disabling it without publishing leaves nothing that creates the table.
+Do both. Publish without disabling `run_migrations` and the migration runs twice, failing with `table "memberships" already exists`. Disable it without publishing and nothing creates the table.
 
-On a database that already recorded `create_memberships_table`, do not run the published migration: rename the recorded row instead.
+If your database already recorded `create_memberships_table`, do not run the published migration. Rename the recorded row instead:
 
 ```sql
 UPDATE migrations SET migration = '0001_01_01_000003_create_memberships_table' WHERE migration = 'create_memberships_table';
@@ -168,7 +160,7 @@ enum OrganizationRole: string implements MembershipRole
 }
 ```
 
-You can also use plain strings: enums are optional. A plain string role is ranked with the levels in `membership.roles`. When a comparison involves a `MembershipRole` enum, both sides are ranked with that enum's `level()`, and a stored role that is not a case of the enum is refused with `UnsupportedRoleHierarchyException`.
+Enums are optional: plain strings work too. A string role is ranked with the levels in `membership.roles`. If a comparison involves a `MembershipRole` enum, both sides are ranked with that enum's `level()`. A stored role that is not a case of the enum throws `UnsupportedRoleHierarchyException`.
 
 ### Add a member
 
@@ -185,7 +177,7 @@ $organization->addMember($user, OrganizationRole::Member, invitedBy: $currentUse
 $organization->addMember($user, OrganizationRole::Member, actor: $currentUser);
 ```
 
-With `prevent_role_escalation` enabled, the actor must already be a member of the entity, so the first member of a new entity is added without an `actor:`, for example when its creator becomes its owner:
+With `prevent_role_escalation` on, the actor must already be a member of the entity. Add the first member of a new entity without an `actor:`, for example when its creator becomes its owner:
 
 ```php
 $organization->addMember($creator, OrganizationRole::Owner);
@@ -193,9 +185,9 @@ $organization->addMember($creator, OrganizationRole::Owner);
 
 If a model listener vetoes the write (a `creating`, `saving` or `updating` listener returning `false`), `addMember()` returns the unsaved membership and `MemberAdded` is not dispatched.
 
-With soft deletes enabled, adding a member whose membership was removed restores that row with the new role, `joined_at`, inviter and metadata.
+With soft deletes on, adding a member who was removed restores their row with the new role, `joined_at`, inviter and metadata.
 
-With `'allow_multiple_owners' => false`, adding a member with an owner role, or changing a member's role to one, throws `CannotAddMultipleOwnersException` when the entity already has an owner. A member who already holds an owner role may move to another one. The default is `true`. Concurrent additions are checked one after the other (see Concurrency below), so two owners added at the same time cannot both pass.
+With `'allow_multiple_owners' => false` (the default is `true`), adding a member with an owner role, or changing a member's role to one, throws `CannotAddMultipleOwnersException` if the entity already has an owner. A member who already holds an owner role can move to another one. Actions on one entity run one after the other (see Concurrency), so two simultaneous additions cannot both pass.
 
 ### Remove a member
 
@@ -219,11 +211,17 @@ use Vimatech\Membership\Actions\TransferOwnership;
 app(TransferOwnership::class)->execute($organization, $newOwner);
 ```
 
-The new owner must already be a member. They get the first role of `membership.owner_roles`, and every other owner is demoted to the first role of `membership.admin_roles` that is not an owner role (`admin` with the default configuration). Transferring to a co-owner makes them the sole owner.
+The new owner must already be a member. They get the first role of `membership.owner_roles`. Every other owner is demoted to the first role of `membership.admin_roles` that is not an owner role (`admin` by default). Transferring to a co-owner makes them the sole owner.
 
-`CannotTransferOwnershipException` is thrown, before anything is written, when the new owner is already the only owner, when `membership.owner_roles` is empty, or when there is an owner to demote and `membership.admin_roles` has no role outside `membership.owner_roles`. `MembershipNotFoundException` is thrown when the new owner is not a member.
+Before anything is written, `CannotTransferOwnershipException` is thrown if:
 
-An optional `actor:` argument is passed to `OwnershipTransferred` only: the transfer does not check it against the role hierarchy, so authorize the call before making it.
+- the new owner is already the only owner,
+- `membership.owner_roles` is empty,
+- there is an owner to demote and `membership.admin_roles` has no role outside `membership.owner_roles`.
+
+`MembershipNotFoundException` is thrown if the new owner is not a member.
+
+The optional `actor:` argument only goes to `OwnershipTransferred`. The transfer does not check it against the role hierarchy, so authorize the call yourself first.
 
 ### Check membership
 
@@ -240,7 +238,7 @@ $user->hasAnyRole($organization, [OrganizationRole::Admin, OrganizationRole::Own
 $user->hasRoleAtLeast($organization, OrganizationRole::Member);
 ```
 
-These lookups are cached for the rest of the request (or queue job) and cleared when it ends. Writing a `Membership` model (create, update, delete, restore, force delete) clears its entry, and a transaction rollback on any connection clears them all. A bulk update or delete through the query builder fires no model event and does not: call `app(\Vimatech\Membership\Queries\FindMembership::class)->flush()` after one.
+These lookups are cached until the request (or queue job) ends. Writing a `Membership` model (create, update, delete, restore, force delete) clears its entry, and a transaction rollback on any connection clears all of them. A bulk update or delete through the query builder fires no model event, so it clears nothing. Call `app(\Vimatech\Membership\Queries\FindMembership::class)->flush()` after one.
 
 ### Query members
 
@@ -368,7 +366,7 @@ $organization->owners();        // Collection with $user
 
 ## Events
 
-The following events are dispatched:
+The package dispatches these events:
 
 | Event | When |
 |-------|------|
@@ -377,13 +375,13 @@ The following events are dispatched:
 | `MemberRoleUpdated` | After a member's role is changed |
 | `OwnershipTransferred` | After ownership is transferred, once per demoted owner |
 
-`MemberAdded`, `MemberRemoved` and `MemberRoleUpdated` carry the `Membership` and the optional `$actor`; `MemberRoleUpdated` also carries `$oldRole` and `$newRole`. `OwnershipTransferred` carries `$previousOwnerMembership`, `$newOwnerMembership` and `$actor`. When the entity had no owner, `$previousOwnerMembership` is the new owner's membership.
+`MemberAdded`, `MemberRemoved` and `MemberRoleUpdated` carry the `Membership` and the optional `$actor`. `MemberRoleUpdated` also carries `$oldRole` and `$newRole`. `OwnershipTransferred` carries `$previousOwnerMembership`, `$newOwnerMembership` and `$actor`. If the entity had no owner, `$previousOwnerMembership` is the new owner's membership.
 
-Events are dispatched once the transaction on the membership model's connection commits, including a transaction your code opened on that connection around the call. If that transaction rolls back, they are not dispatched. A transaction of yours on another connection does not hold them back, and its rollback does not undo the membership write. A listener therefore cannot cancel the change by throwing.
+Events are dispatched after the transaction on the membership model's connection commits. That includes a transaction you opened on that connection around the call. If it rolls back, no event is dispatched. A transaction of yours on another connection does not hold events back, and its rollback does not undo the membership write. Either way, a listener cannot cancel the change by throwing.
 
 ## Guards
 
-Guards are configurable protections in `config/membership.php`:
+Guards are protections you switch on in `config/membership.php`:
 
 ```php
 'guards' => [
@@ -396,15 +394,15 @@ Guards are configurable protections in `config/membership.php`:
 
 `prevent_self_demotion` refuses a role change that lowers the actor's own role.
 
-`prevent_role_escalation` refuses, with `RoleEscalationException`:
+`prevent_role_escalation` throws `RoleEscalationException` when:
 
-- any addition, role change or removal on behalf of an actor who is not a member of the entity. The actor is checked before anything about the target is read, so an outsider learns nothing about who is a member;
-- adding a member, or changing a member's role, to a role above the actor's;
-- changing the role of, or removing, a member whose current role is above the actor's. An actor acting on their own membership is not compared with it.
+- an actor who is not a member of the entity adds, changes or removes anyone. The actor is checked before anything about the target is read, so an outsider learns nothing about who is a member;
+- an actor adds a member, or changes a member's role, to a role above their own;
+- an actor changes the role of, or removes, a member whose current role is above their own. An actor acting on their own membership is not compared with it.
 
-A role change ranks the actor, the member's current role and the new role on the same scale: the new role's enum when it is a `MembershipRole`, `membership.roles` otherwise. A removal has no new role, so it ranks from `membership.roles`: with this guard on, the actor's role and the removed member's role both need a level there, enum or not. A role without one is refused with `UnsupportedRoleHierarchyException` naming the key.
+A role change ranks the actor, the member's current role and the new role on one scale: the new role's enum if it is a `MembershipRole`, otherwise `membership.roles`. A removal has no new role, so it ranks from `membership.roles`. With this guard on, the actor's role and the removed member's role both need a level there, enum or not. A role without one throws `UnsupportedRoleHierarchyException` naming the key.
 
-Both guards check the `$actor` you pass. **Without an `$actor`, neither guard runs**: the call is treated as a system operation (a seeder, a console command, a job) and is allowed. Pass the user making the request whenever there is one:
+Both guards check the `$actor` you pass. **Without an `$actor`, neither guard runs.** The call is treated as a system operation (a seeder, a console command, a job) and is allowed. Pass the current user whenever there is one:
 
 ```php
 $organization->updateMemberRole(
@@ -414,23 +412,24 @@ $organization->updateMemberRole(
 );
 ```
 
-`prevent_removing_last_owner` and `prevent_removing_last_admin` refuse a removal or role change that leaves the entity without an owner or an admin. Moving to another role of the same set is allowed. They count inside the same transaction as the change.
+`prevent_removing_last_owner` and `prevent_removing_last_admin` refuse a removal or role change that would leave the entity without an owner or an admin. Moving to another role of the same set is allowed. They count inside the same transaction as the change.
 
 ## Concurrency
 
-Every action opens a transaction and locks the entity's own row (the `organizations` row of an organization, for example) for update before it reads any membership. Actions on the same entity therefore run one after the other. The entity row exists even when the entity has no membership yet, so two first members, or two owners with `allow_multiple_owners` set to `false`, cannot both pass.
+Every action opens a transaction and locks the entity's own row for update (the `organizations` row of an organization, for example) before it reads any membership. Actions on the same entity therefore run one after the other. The entity row exists even before the entity has a membership, so two first members, or two owners with `allow_multiple_owners` set to `false`, cannot both pass.
 
-The memberships the guards count, and the membership an action changes, are read with a locking read. A plain read inside a transaction your code opened earlier can answer from a snapshot older than the lock (MySQL under its default REPEATABLE READ), and would miss what the previous action committed. Under PostgreSQL READ COMMITTED and MySQL REPEATABLE READ, the default levels, the guards count what the previous action committed, whether or not the call runs inside a transaction of yours.
+The guards count memberships, and actions read the membership they change, with a locking read. A plain read inside a transaction you opened earlier can answer from a snapshot older than the lock (MySQL, default REPEATABLE READ) and miss what the previous action committed. At the default levels, PostgreSQL READ COMMITTED and MySQL REPEATABLE READ, the guards count what the previous action committed, whether or not the call runs inside a transaction of yours.
 
-When the entity and the membership model use different connections, the package opens a transaction on each: the entity row stays locked while the membership transaction runs. The two commits are not atomic, but the entity transaction writes nothing.
+If the entity and the membership model use different connections, the package opens a transaction on each. The entity row stays locked while the membership transaction runs. The two commits are not atomic, but the entity transaction writes nothing.
 
 What this means for your own code:
 
-- In a transaction of your own, lock the entity row (`lockForUpdate()`) before anything else that touches it: before you write its memberships, and before you insert or update a row whose foreign key references it. A foreign key check takes a shared lock on the referenced row (`FOR KEY SHARE` on PostgreSQL), so two transactions that each insert such a row and then call `addMember()` on the same entity deadlock: each holds the shared lock the other needs to upgrade.
-- Outside a transaction of yours, an action that deadlocks is retried, up to three attempts. Inside one, a retry could not help: the database rolls back your whole transaction, and you receive the `QueryException` (a `DeadlockException` when it is a deadlock) to retry it yourself. On MySQL, the locking reads also lock index gaps, so an action inside your transaction can deadlock with an action on a neighbouring entity: two new entities each adding their first owner with `allow_multiple_owners` set to `false`, or two transfers of ownership, for example.
-- If your transaction read an entity's memberships before calling `addMember()` for the same member, and another request added that member in between, the unique index refuses the insert with a `UniqueConstraintViolationException` instead of `AlreadyMemberException`.
-- Under PostgreSQL REPEATABLE READ, a locking read cannot see a row inserted after your transaction's snapshot. A transaction of yours at that level does not keep `allow_multiple_owners` set to `false`: two owners can be added at once. A change to a row your snapshot does see fails with a serialization error you retry. Run membership changes at READ COMMITTED or SERIALIZABLE.
-- An entity with no row (unsaved, or already deleted) has nothing to lock, so actions on it are not serialised.
+- **Lock first.** In your own transaction, lock the entity row (`lockForUpdate()`) before anything else that touches it: before you write its memberships, and before you insert or update a row whose foreign key references it. A foreign key check takes a shared lock on the referenced row (`FOR KEY SHARE` on PostgreSQL). Two transactions that each insert such a row and then call `addMember()` on the same entity deadlock, because each holds the shared lock the other needs to upgrade.
+- **Deadlocks.** Outside a transaction of yours, an action that deadlocks is retried, up to three attempts. Inside one, a retry cannot help: the database rolls back your whole transaction and you get the `QueryException` (a `DeadlockException` for a deadlock), so retry it yourself. On MySQL the locking reads also lock index gaps, so an action inside your transaction can deadlock with an action on a neighbouring entity. For example, two new entities each adding their first owner with `allow_multiple_owners` set to `false`, or two ownership transfers.
+- **Duplicate member.** If your transaction read an entity's memberships before calling `addMember()` for a member, and another request added that member in between, the unique index refuses the insert with a `UniqueConstraintViolationException` instead of `AlreadyMemberException`.
+- **PostgreSQL REPEATABLE READ.** A locking read cannot see a row inserted after your transaction's snapshot. A transaction of yours at that level does not keep `allow_multiple_owners` set to `false`: two owners can be added at once. A change to a row your snapshot does see fails with a serialization error, which you retry. Run membership changes at READ COMMITTED or SERIALIZABLE.
+- **MariaDB 11.8 and later.** `innodb_snapshot_isolation` is on by default there. If your transaction read before calling the package, the call can fail with a `DeadlockException` instead of the package's own exception. Retry your transaction. Calls outside a transaction of yours are not affected. The race tests run on MySQL and PostgreSQL in CI, not on MariaDB.
+- **Missing entity.** An entity with no row (unsaved, or already deleted) has nothing to lock, so actions on it are not serialised.
 
 ## Configuration
 
@@ -478,9 +477,9 @@ return [
 
 ## Soft Deletes
 
-By default, removing a member permanently deletes the row. To keep membership history instead, enable soft deletes:
+By default, removing a member deletes the row for good. To keep history instead, enable soft deletes:
 
-1. Set `'soft_deletes' => true` in `config/membership.php`
+1. Set `'soft_deletes' => true` in `config/membership.php`.
 
 2. If your app is already in production, create a migration:
 
@@ -494,7 +493,7 @@ Schema::table('memberships', function (Blueprint $table) {
 });
 ```
 
-> If you enable `soft_deletes` **before** running your initial migration, the column is added automatically.
+> If you enable `soft_deletes` **before** the first `php artisan migrate`, the column is added for you.
 
 Once enabled:
 
@@ -509,30 +508,15 @@ $membership->trashed();             // true if soft deleted
 $organization->addMember($user, 'member'); // restores the soft-deleted row
 ```
 
-Restoring on `addMember()` updates the existing row: Eloquent fires `updated`, not `created`. `MemberAdded` is dispatched as for any addition.
+Restoring through `addMember()` updates the existing row, so Eloquent fires `updated`, not `created`. `MemberAdded` is dispatched as for any addition.
 
 ## Philosophy
 
-Laravel Membership is intentionally minimal.
+The package stays small on purpose. It handles memberships, roles, role hierarchy and guards.
 
-The package focuses on:
-- Memberships
-- Roles
-- Role hierarchy
-- Membership guards
+It is backend-only and makes no assumption about your auth, your User model or your billing. Roles can be enums, and models are polymorphic by default.
 
-Design principles:
-- Backend-only, UI agnostic
-- No auth assumptions
-- No User model assumptions
-- No permissions system
-- No billing assumptions
-- Enum-friendly roles
-- Polymorphic by default
-- Laravel-native API
-- Clean and testable actions
-
-It does not aim to become a permissions framework, a billing system, a UI framework, or a complete SaaS platform.
+It will not grow into a permissions framework, a billing system, a UI kit or a SaaS platform.
 
 ## Testing
 
@@ -542,22 +526,15 @@ composer test
 
 ## Contributing
 
-Contributions are welcome.
-
-Please ensure:
-- Tests pass (`composer test`)
-- PHPStan passes (`composer analyse`)
-- Code style is formatted with Pint (`composer format`)
-
-Please see [CONTRIBUTING](CONTRIBUTING.md) for details.
+Contributions are welcome. Before opening a pull request, run `composer test`, `composer analyse` and `composer format`. Details are in [CONTRIBUTING](https://github.com/vimatech-io/laravel-membership/blob/main/CONTRIBUTING.md).
 
 ## Security Vulnerabilities
 
-Please review our [Security Policy](SECURITY.md) for reporting vulnerabilities.
+To report a vulnerability, follow the [Security Policy](https://github.com/vimatech-io/laravel-membership/blob/main/SECURITY.md).
 
 ## License
 
-The MIT License (MIT). Please see [License File](LICENSE) for more information.
+The MIT License (MIT). See the [License File](https://github.com/vimatech-io/laravel-membership/blob/main/LICENSE).
 
 ## Credits
 

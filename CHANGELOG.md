@@ -7,64 +7,97 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-17
+
+This release drops Laravel 11 and closes several authorization and concurrency holes. If you enabled `prevent_role_escalation`, or call the package from your own transactions, read **Upgrading** first.
+
 ### Added
 
 - `Membership::configuredClass()` returns the configured membership model class, checked.
-- `membership.allow_multiple_owners` (default `true`). Set to `false`, `AddMember` and `UpdateMemberRole` throw `CannotAddMultipleOwnersException` instead of creating a second owner. `EnsureSingleOwner` and that exception already shipped but nothing called or threw them, and the key they read was not in the published config.
+- `membership.allow_multiple_owners` (default `true`). Set it to `false` and `AddMember` and `UpdateMemberRole` throw `CannotAddMultipleOwnersException` instead of creating a second owner. `EnsureSingleOwner` and that exception already shipped, but nothing called or threw them, and the config key they read was missing.
 
 ### Removed
 
-- Laravel 11 support. Laravel 11 stopped receiving security fixes on 12 March 2026, and advisories published for the framework on 9 December 2026 cover every 11.x release with no fix to come: Composer 2.11 refuses to install any of them unless advisory blocking is turned off. An application on Laravel 11 resolves to the last release that declared it.
-
-### Fixed
-
-- `hasRoleAtLeast()` and the self-demotion and role-escalation guards no longer rank the two roles of a comparison from two different tables. The stored role, a string, was ranked from `membership.roles`, while a required role passed as an enum was ranked by its own `level()`: with enum levels 3, 2 and 1 and the default levels 100, 50 and 10, a plain member satisfied `hasRoleAtLeast($entity, Role::Admin)`. When either side is a `MembershipRole` enum, both sides are now ranked by that enum.
-- With `prevent_role_escalation` enabled, a role change by an actor who has no membership in the entity is refused. The guard returned silently in that case, so a member of another tenant could promote anyone. The actor is checked before anything about the target is read: a role change to the member's current role returned the membership to any actor.
-- With `prevent_role_escalation` enabled, an actor can no longer change the role of, or remove, a member whose current role is above their own. An admin could demote or remove an owner. A role change ranks the member's current role on the new role's scale; a removal ranks from `membership.roles`.
-- With `prevent_role_escalation` enabled, `AddMember` and `RemoveMember` now check the actor they receive. It only reached the event: an admin could add an owner, and a non-member could add anyone.
-- `TransferOwnership` demotes every owner other than the new one. It demoted only the owner with the oldest `created_at`, so with two owners a transfer left two owners, and the owner picked within the same second was arbitrary. `OwnershipTransferred` is dispatched once per demoted owner.
-- `TransferOwnership` no longer throws a `TypeError` when the previous owner's member record was deleted. Ownership of such an entity could never be transferred.
-- With soft deletes enabled, a removed member can be added again. The unique index on member and entity ignores `deleted_at`, so the insert failed; the soft-deleted row is now restored with the new role, `joined_at`, inviter and metadata. No schema change is needed. The restore updates the existing row, so Eloquent fires `updated` for it, not `created`.
-- Actions on one entity no longer race. Every action locks the entity's own row before it reads any membership, so actions on the same entity run one after the other, and the guards count the memberships with a locking read, so they see what the previous action committed even inside a transaction of yours that read before the call. The guards counted before any transaction opened, so two concurrent removals or demotions could both pass and leave the entity without an owner, and two owners could be added at once with `allow_multiple_owners` set to `false`. PostgreSQL REPEATABLE READ is the exception: see Upgrading.
-- The last owner or admin can move to another role of the same set (for example between two roles listed in `membership.owner_roles`). Any role change of the last member of the set was refused.
-- Actions open their transaction on the connection of the configured membership model. They used the default connection, which a membership model on another connection never joined.
-- The membership lookup cache is cleared whenever a `Membership` model is created, updated, deleted, restored or force deleted, and entirely when a transaction rolls back. Only the package actions cleared it, so a change made through the model, or undone by a rollback, kept answering from the previous lookup until the end of the request.
-- A configured membership model that overrides `booted()` without calling its parent keeps the soft delete scope and the cache clearing. Both were registered in `Membership::booted()`, so such a subclass listed removed members and served stale lookups.
-- `addMember()` no longer dispatches `MemberAdded` when a model listener vetoes the insert or the restore. It announced a member that was never written.
-- `MemberAdded`, `MemberRemoved`, `MemberRoleUpdated` and `OwnershipTransferred` are dispatched after the transaction commits, and not at all if it rolls back. They were dispatched inside it, so listeners acted on changes that a rollback later undid.
-- `composer analyse` passes against Laravel 12 as well as Laravel 13.
+- **Breaking:** Laravel 11 support. Laravel 11 stopped receiving security fixes on 12 March 2026. Advisories published on 9 December 2026 cover every 11.x release and no fix is coming, so Composer 2.11 refuses to install them unless advisory blocking is off. An application on Laravel 11 stays on the last release that declared it.
 
 ### Changed
 
-- `composer.json`: the package `homepage` now points to `https://vimatech.io/open-source/`, and the author entry carries a `homepage` (`https://adelzemzemi.com/`). Packagist metadata only, no code change.
-- `composer.json` requires `laravel/framework` instead of separate `illuminate/*` components. The package uses `Illuminate\Foundation\Events\Dispatchable` and helpers such as `config()`, `app()`, `config_path()` and `database_path()`, which only the framework ships. A Laravel application already has it, so nothing changes there; a project with only `illuminate/*` components could install the package and then fail at runtime, and is now refused at install.
-- `AddMember`, `RemoveMember`, `UpdateMemberRole`, `TransferOwnership` and `EnsureRoleCanBeChanged` take different constructor dependencies. Resolve them from the container (`app(AddMember::class)`), as the documented API does; code that builds them with `new` must be updated.
-- Every action locks the entity's own row for update, in a transaction on the entity's connection, for as long as the action runs, and reads the memberships it checks or changes with a locking read. Outside a transaction of yours, an action that deadlocks is retried, up to three attempts. See the Concurrency section of the README.
-- A configured `membership.models.membership` that does not extend `Membership` is refused with an `InvalidArgumentException` naming the key. The actions wrote membership rows through whatever model it named.
-- Roles passed to `hasRole()`, `hasAnyRole()`, `hasMemberWithRole()`, `MembershipGate::hasRole()` and the `withRole()` and `withAnyRole()` scopes go through `RoleComparator::normalize()`. An int-backed enum now raises a `TypeError` there; it never matched a stored role before.
-- `EnsureNotLastOwner::execute()` and `EnsureNotLastAdmin::execute()` accept the new role as an optional second argument, and `EnsureSingleOwner::execute()` the membership being changed as an optional third argument. Existing calls are unaffected.
+- **Breaking for code that builds actions by hand:** `AddMember`, `RemoveMember`, `UpdateMemberRole`, `TransferOwnership` and `EnsureRoleCanBeChanged` take different constructor dependencies. Resolve them from the container, for example `app(AddMember::class)`. Code that calls `new` on them must be updated.
+- Every action now locks the entity's own row in a transaction on the entity's connection, and reads the memberships it checks or changes with a locking read. Outside a transaction of yours, an action that deadlocks is retried, up to three attempts. See Concurrency in the README.
+- A `membership.models.membership` that does not extend `Membership` is now refused with an `InvalidArgumentException` naming the key. Before, the actions wrote rows through whatever class it named.
+- Roles passed to `hasRole()`, `hasAnyRole()`, `hasMemberWithRole()`, `MembershipGate::hasRole()` and the `withRole()` and `withAnyRole()` scopes now go through `RoleComparator::normalize()`. An int-backed enum raises a `TypeError` there. It never matched a stored role anyway.
+- `EnsureNotLastOwner::execute()` and `EnsureNotLastAdmin::execute()` accept the new role as an optional second argument. `EnsureSingleOwner::execute()` accepts the membership being changed as an optional third argument. Existing calls still work.
+- `composer.json` requires `laravel/framework` instead of separate `illuminate/*` components. The package uses `Illuminate\Foundation\Events\Dispatchable` and helpers like `config()`, `app()`, `config_path()` and `database_path()`, which only the framework ships. A Laravel application already has it, so nothing changes there. A project with only `illuminate/*` components used to install the package and fail at runtime. It is now refused at install.
+- `composer.json` metadata: `homepage` points to `https://vimatech.io/open-source/` and the author entry has a `homepage`. No code change.
+
+### Fixed
+
+Authorization:
+
+- `hasRoleAtLeast()` and the self-demotion and role-escalation guards ranked the two roles of a comparison from two different tables. The stored role (a string) used `membership.roles`, while a required enum role used its own `level()`. With enum levels 3, 2 and 1 and the default levels 100, 50 and 10, a plain member passed `hasRoleAtLeast($entity, Role::Admin)`. When either side is a `MembershipRole` enum, both sides are now ranked by that enum.
+- With `prevent_role_escalation` on, a role change by an actor who is not a member of the entity is now refused. The guard used to return silently, so a member of another tenant could promote anyone. The actor is checked before anything about the target is read: a role change to the member's current role used to return the membership to any actor.
+- With `prevent_role_escalation` on, an actor can no longer change the role of, or remove, a member whose current role is above their own. An admin could demote or remove an owner. A role change ranks the member's current role on the new role's scale. A removal ranks from `membership.roles`.
+- With `prevent_role_escalation` on, `AddMember` and `RemoveMember` now check the actor they receive. It only reached the event, so an admin could add an owner and a non-member could add anyone.
+
+Ownership and roles:
+
+- `TransferOwnership` demotes every owner other than the new one. It demoted only the owner with the oldest `created_at`, so a transfer between two owners left two owners, and the one picked within the same second was arbitrary. `OwnershipTransferred` is dispatched once per demoted owner.
+- `TransferOwnership` no longer throws a `TypeError` when the previous owner's member record was deleted. Such an entity could never change owner.
+- The last owner or admin can move to another role of the same set, for example between two roles listed in `membership.owner_roles`. Any role change of the last member of the set used to be refused.
+
+Soft deletes and cache:
+
+- With soft deletes on, a removed member can be added again. The unique index on member and entity ignores `deleted_at`, so the insert failed. The soft-deleted row is now restored with the new role, `joined_at`, inviter and metadata. No schema change is needed. The restore updates the existing row, so Eloquent fires `updated`, not `created`.
+- The membership lookup cache is cleared when a `Membership` model is created, updated, deleted, restored or force deleted, and entirely when a transaction rolls back. Only the package actions cleared it, so a change made through the model, or undone by a rollback, kept answering from the old lookup until the end of the request.
+- A membership model that overrides `booted()` without calling its parent keeps the soft delete scope and the cache clearing. Both were registered in `Membership::booted()`, so such a subclass listed removed members and served stale lookups.
+
+Concurrency and events:
+
+- Actions on one entity no longer race. Every action locks the entity's row before it reads any membership, so actions on the same entity run one after the other. The guards count with a locking read, so they see what the previous action committed, even inside a transaction of yours that read before the call. Before, they counted before any transaction opened: two concurrent removals or demotions could both pass and leave the entity without an owner, and two owners could be added at once with `allow_multiple_owners` set to `false`. PostgreSQL REPEATABLE READ is the exception: see Upgrading.
+- Actions open their transaction on the connection of the configured membership model. They used the default connection, which a membership model on another connection never joined.
+- `MemberAdded`, `MemberRemoved`, `MemberRoleUpdated` and `OwnershipTransferred` are now dispatched after the transaction commits, and not at all if it rolls back. They were dispatched inside it, so listeners acted on changes a rollback later undid.
+- `addMember()` no longer dispatches `MemberAdded` when a model listener vetoes the insert or the restore. It used to announce a member that was never written.
+
+Tooling:
+
+- `composer analyse` passes on Laravel 12 as well as Laravel 13.
 
 ### Deprecated
 
 - `InvalidRoleException`. The package never throws it. It will be removed in 2.0.0.
-- `FindMembership::forget()`. Nothing calls it since a `Membership` model clears its own cache entry when written. It will be removed in 2.0.0.
+- `FindMembership::forget()`. Nothing calls it, because a `Membership` model now clears its own cache entry when written. It will be removed in 2.0.0.
 
 ### Upgrading
 
+Default setup:
+
 - With the default configuration (`prevent_role_escalation` off, `allow_multiple_owners` on, roles as plain strings or as an enum whose levels match `membership.roles`), nothing changes for code that calls the package.
-- If your `MembershipRole` enum declares levels different from `membership.roles`, `hasRoleAtLeast()` and the guards now follow the enum. A stored role that is not a case of the enum it is compared to now throws `UnsupportedRoleHierarchyException` instead of being ranked from `membership.roles`.
-- If you enabled `prevent_role_escalation`, it now also refuses actors who are not members of the entity, and changes or removals that target a member ranked above the actor, on `addMember()`, `updateMemberRole()` and `removeMember()`. Calls without an `$actor` are still not checked. Where 1.1.1 let such a call through, it now throws `RoleEscalationException`: map it, and `SelfDemotionException`, to a 403 response in your exception handler, as you would an authorization failure.
-- If your own transactions write memberships, or insert rows whose foreign key references the entity, and then call the package, lock the entity row first, as the package now does, or two such transactions can deadlock.
-- If your transactions call the package at PostgreSQL REPEATABLE READ, run them at READ COMMITTED or SERIALIZABLE instead: at REPEATABLE READ a locking read cannot see an owner added after your snapshot, so `allow_multiple_owners` set to `false` does not hold there.
-- If your transactions call the package on MySQL, be ready to retry them on `DeadlockException`: the locking reads lock index gaps, and an action can deadlock with one on a neighbouring entity.
-- If `membership.models.membership` names a class that does not extend `Membership`, extend it: the configuration is now refused.
-- If you call `EnsureSingleOwner::execute()` directly, it now follows `membership.allow_multiple_owners`, which the merged package configuration sets to `true`: the call no longer enforces a single owner. Under 1.1.1 the class defaulted to `false` because the key was not in the configuration. Set `'allow_multiple_owners' => false` to keep enforcing it.
-- If you enabled `prevent_role_escalation`, add the first member of a new entity without an `actor:`. The actor has to be a member already, so the creator adding themselves as owner is refused with `RoleEscalationException`.
-- If you enabled `prevent_role_escalation` and your roles enum declares a role that `membership.roles` does not list, add that role to `membership.roles`: a removal on behalf of an actor ranks from there, and a role missing from it now throws `UnsupportedRoleHierarchyException` where the removal used to go through unchecked.
-- If you listen to Eloquent `created` on memberships, a member added back after a soft delete fires `updated` instead.
-- A listener on a membership event that throws no longer rolls the change back: the change is committed before the event is dispatched. Move a veto into your own validation before calling the package.
-- If you hold more than one owner per entity, `TransferOwnership` now demotes all of them, and your `OwnershipTransferred` listeners run once per demoted owner.
-- If you wrote memberships through the query builder (`Membership::query()->update(...)`), call `app(FindMembership::class)->flush()` afterwards: a bulk write fires no model event and leaves cached lookups in place.
+
+Roles and guards:
+
+- If your `MembershipRole` enum declares levels that differ from `membership.roles`, `hasRoleAtLeast()` and the guards now follow the enum. A stored role that is not a case of the enum it is compared to throws `UnsupportedRoleHierarchyException`. Before, it was ranked from `membership.roles`.
+- If you enabled `prevent_role_escalation`, it now also refuses actors who are not members of the entity, and changes or removals aimed at a member ranked above the actor, on `addMember()`, `updateMemberRole()` and `removeMember()`. Calls without an `$actor` are still not checked. Where 1.1.1 let such a call through, it now throws `RoleEscalationException`. Map it, and `SelfDemotionException`, to a 403 response in your exception handler, as you would any authorization failure.
+- If you enabled `prevent_role_escalation`, add the first member of a new entity without an `actor:`. The actor must already be a member, so a creator adding themselves as owner is refused with `RoleEscalationException`.
+- If you enabled `prevent_role_escalation` and your roles enum declares a role that `membership.roles` does not list, add it to `membership.roles`. A removal on behalf of an actor ranks from there, and a missing role now throws `UnsupportedRoleHierarchyException` where the removal used to go through unchecked.
+
+Owners:
+
+- If you have more than one owner per entity, `TransferOwnership` now demotes all of them, and your `OwnershipTransferred` listeners run once per demoted owner.
+- If you call `EnsureSingleOwner::execute()` directly, it now follows `membership.allow_multiple_owners`, which the package configuration sets to `true`. The call no longer enforces a single owner. Under 1.1.1 the class defaulted to `false` because the key was not in the configuration. Set `'allow_multiple_owners' => false` to keep enforcing it.
+
+Transactions:
+
+- If your own transactions write memberships, or insert rows whose foreign key references the entity, and then call the package, lock the entity row first, as the package now does. Otherwise two such transactions can deadlock.
+- If your transactions call the package on MySQL, be ready to retry them on `DeadlockException`. The locking reads lock index gaps, so an action can deadlock with one on a neighbouring entity.
+- If your transactions call the package at PostgreSQL REPEATABLE READ, run them at READ COMMITTED or SERIALIZABLE instead. At REPEATABLE READ a locking read cannot see an owner added after your snapshot, so `allow_multiple_owners` set to `false` does not hold there.
+- If your transactions call the package on MariaDB 11.8 or later, be ready to retry them on `DeadlockException` too. With `innodb_snapshot_isolation` on, the default there, a call made after your transaction has read can fail that way instead of with the package's own exception.
+- A listener on a membership event that throws no longer rolls the change back, because the change is committed before the event is dispatched. Move any veto into your own validation before calling the package.
+
+Models and cache:
+
+- If `membership.models.membership` names a class that does not extend `Membership`, make it extend `Membership`. The configuration is now refused.
+- If you listen to Eloquent `created` on memberships, a member added back after a soft delete now fires `updated` instead.
+- If you write memberships through the query builder (`Membership::query()->update(...)`), call `app(FindMembership::class)->flush()` afterwards. A bulk write fires no model event and leaves cached lookups in place.
 
 ## [1.1.1] - 2026-10-05
 
@@ -135,7 +168,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Laravel Pint formatting
 - GitHub Actions CI workflows
 
-[Unreleased]: https://github.com/vimatech-io/laravel-membership/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/vimatech-io/laravel-membership/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/vimatech-io/laravel-membership/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/vimatech-io/laravel-membership/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/vimatech-io/laravel-membership/compare/v1.0.2...v1.1.0
 [1.0.2]: https://github.com/vimatech-io/laravel-membership/compare/v1.0.1...v1.0.2
