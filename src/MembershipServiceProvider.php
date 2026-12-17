@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace Vimatech\Membership;
 
+use Illuminate\Database\Events\TransactionRolledBack;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 use InvalidArgumentException;
 use Vimatech\Membership\Actions\AddMember;
+use Vimatech\Membership\Actions\EnsureActorRankAllows;
 use Vimatech\Membership\Actions\EnsureNotLastAdmin;
 use Vimatech\Membership\Actions\EnsureNotLastOwner;
 use Vimatech\Membership\Actions\EnsureRoleCanBeChanged;
+use Vimatech\Membership\Actions\EnsureSingleOwner;
 use Vimatech\Membership\Actions\RemoveMember;
 use Vimatech\Membership\Actions\UpdateMemberRole;
 use Vimatech\Membership\Queries\FindMembership;
@@ -29,6 +33,8 @@ final class MembershipServiceProvider extends ServiceProvider
         $this->app->scoped(EnsureNotLastOwner::class);
         $this->app->scoped(EnsureNotLastAdmin::class);
         $this->app->scoped(EnsureRoleCanBeChanged::class);
+        $this->app->scoped(EnsureActorRankAllows::class);
+        $this->app->scoped(EnsureSingleOwner::class);
     }
 
     public function boot(): void
@@ -36,6 +42,11 @@ final class MembershipServiceProvider extends ServiceProvider
         // Scoped bindings are dropped by the runner, not the framework: Laravel only
         // clears them between queue jobs. Registered once for the application.
         $this->app->terminating(function () {
+            $this->app->make(FindMembership::class)->flush();
+        });
+
+        // A rollback undoes writes whose model events already cleared or refilled the cache.
+        Event::listen(TransactionRolledBack::class, function () {
             $this->app->make(FindMembership::class)->flush();
         });
 

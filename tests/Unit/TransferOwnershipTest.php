@@ -78,3 +78,47 @@ it('refuses when no owner role is configured', function () {
 
     expect(roleOf($this->member, $this->organization))->toBe('member');
 });
+
+it('demotes every previous owner so that exactly one owner remains', function () {
+    $secondOwner = User::create(['name' => 'Second owner', 'email' => 'second@example.com']);
+    app(AddMember::class)->execute($this->organization, $secondOwner, OrganizationRole::Owner);
+    Event::fake([OwnershipTransferred::class]);
+
+    $this->transfer->execute($this->organization, $this->member);
+
+    expect(roleOf($this->owner, $this->organization))->toBe('admin')
+        ->and(roleOf($secondOwner, $this->organization))->toBe('admin')
+        ->and(roleOf($this->member, $this->organization))->toBe('owner');
+
+    Event::assertDispatchedTimes(OwnershipTransferred::class, 2);
+});
+
+it('transfers ownership away from an owner whose member record was deleted', function () {
+    $this->owner->delete();
+
+    $this->transfer->execute($this->organization, $this->member);
+
+    expect(roleOf($this->member, $this->organization))->toBe('owner')
+        ->and(Membership::query()->forMembershipable($this->organization)->owners()->count())->toBe(1);
+});
+
+it('makes a co-owner the sole owner, whichever owner was added first', function () {
+    $secondOwner = User::create(['name' => 'Second owner', 'email' => 'second@example.com']);
+    app(AddMember::class)->execute($this->organization, $secondOwner, OrganizationRole::Owner);
+
+    $this->transfer->execute($this->organization, $this->owner);
+
+    expect(roleOf($this->owner, $this->organization))->toBe('owner')
+        ->and(roleOf($secondOwner, $this->organization))->toBe('admin');
+});
+
+it('promotes the new owner of an entity that has none, without needing a demotion role', function () {
+    config(['membership.admin_roles' => ['owner']]);
+    Membership::query()->forMember($this->owner)->forMembershipable($this->organization)->delete();
+    Event::fake([OwnershipTransferred::class]);
+
+    $this->transfer->execute($this->organization, $this->member);
+
+    expect(roleOf($this->member, $this->organization))->toBe('owner');
+    Event::assertDispatched(OwnershipTransferred::class, fn (OwnershipTransferred $event) => $event->previousOwnerMembership->is($event->newOwnerMembership));
+});

@@ -6,11 +6,10 @@ namespace Vimatech\Membership\Actions;
 
 use BackedEnum;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\DB;
 use Vimatech\Membership\Events\MemberRoleUpdated;
 use Vimatech\Membership\Exceptions\MembershipNotFoundException;
 use Vimatech\Membership\Models\Membership;
-use Vimatech\Membership\Queries\FindMembership;
+use Vimatech\Membership\Support\MembershipLock;
 use Vimatech\Membership\Support\RoleComparator;
 
 final class UpdateMemberRole
@@ -20,7 +19,8 @@ final class UpdateMemberRole
         private readonly EnsureNotLastOwner $ensureNotLastOwner,
         private readonly EnsureNotLastAdmin $ensureNotLastAdmin,
         private readonly EnsureRoleCanBeChanged $ensureRoleCanBeChanged,
-        private readonly FindMembership $findMembership,
+        private readonly EnsureSingleOwner $ensureSingleOwner,
+        private readonly EnsureActorRankAllows $ensureActorRankAllows,
     ) {}
 
     public function execute(
@@ -29,44 +29,36 @@ final class UpdateMemberRole
         string|BackedEnum $role,
         ?Model $actor = null,
     ): Membership {
-        $model = config('membership.models.membership', Membership::class);
+        $model = Membership::configuredClass();
 
-        $membership = $model::query()
-            ->forMember($member)
-            ->forMembershipable($membershipable)
-            ->first();
+        return MembershipLock::forEntity($membershipable, function () use ($model, $membershipable, $member, $role, $actor): Membership {
+            $this->ensureActorRankAllows->ensureActorIsMember($membershipable, $actor);
 
-        if (! $membership) {
-            throw new MembershipNotFoundException;
-        }
+            $membership = $model::query()
+                ->forMember($member)
+                ->forMembershipable($membershipable)
+                ->lockForUpdate()
+                ->first() ?? throw new MembershipNotFoundException;
 
-        $newRole = $this->roleComparator->normalize($role);
-        $oldRole = $membership->role;
+            $newRole = $this->roleComparator->normalize($role);
+            $oldRole = $membership->role;
 
-        if ($oldRole === $newRole) {
-            return $membership;
-        }
+            $this->ensureRoleCanBeChanged->execute($membership, $role, $actor);
 
-        $this->ensureRoleCanBeChanged->execute($membership, $role, $actor);
-        $this->ensureNotLastOwner->execute($membership);
-        $this->ensureNotLastAdmin->execute($membership);
+            if ($oldRole === $newRole) {
+                return $membership;
+            }
 
-        DB::beginTransaction();
+            $this->ensureNotLastOwner->execute($membership, $newRole);
+            $this->ensureNotLastAdmin->execute($membership, $newRole);
 
-        try {
+            $this->ensureSingleOwner->execute($membershipable, $newRole, $membership);
+
             $membership->update(['role' => $newRole]);
-
-            $this->findMembership->forget($member, $membershipable);
 
             MemberRoleUpdated::dispatch($membership, $oldRole, $newRole, $actor);
 
-            DB::commit();
-        } catch (\Throwable $e) {
-            DB::rollBack();
-
-            throw $e;
-        }
-
-        return $membership;
+            return $membership;
+        });
     }
 }

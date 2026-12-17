@@ -46,3 +46,17 @@ it('does not answer from a previous request cache after a membership is granted'
 
     expect(app(FindMembership::class)->execute($user, $org))->not->toBeNull();
 });
+
+it('does not answer from a previous request cache after a write that fires no model event', function () {
+    $user = User::query()->create(['name' => 'A']);
+    $org = Organization::query()->create(['name' => 'O']);
+    makeMembership($user, $org);
+
+    expect(app(FindMembership::class)->execute($user, $org))->not->toBeNull();
+
+    app()->terminate();
+
+    Membership::query()->forMember($user)->delete();
+
+    expect(app(FindMembership::class)->execute($user, $org))->toBeNull();
+});

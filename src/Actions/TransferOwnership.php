@@ -5,74 +5,61 @@ declare(strict_types=1);
 namespace Vimatech\Membership\Actions;
 
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\DB;
 use Vimatech\Membership\Events\OwnershipTransferred;
 use Vimatech\Membership\Exceptions\CannotTransferOwnershipException;
 use Vimatech\Membership\Exceptions\MembershipNotFoundException;
 use Vimatech\Membership\Models\Membership;
-use Vimatech\Membership\Queries\FindMembership;
+use Vimatech\Membership\Support\MembershipLock;
 
 final class TransferOwnership
 {
-    public function __construct(
-        private readonly FindMembership $findMembership,
-    ) {}
-
     public function execute(
         Model $membershipable,
         Model $newOwner,
         ?Model $actor = null,
     ): void {
-        $model = config('membership.models.membership', Membership::class);
+        $model = Membership::configuredClass();
         $ownerRoles = config('membership.owner_roles', ['owner']);
         $ownerRole = $ownerRoles[0] ?? throw CannotTransferOwnershipException::withoutOwnerRole();
 
-        $newOwnerMembership = $this->findMembership->execute($newOwner, $membershipable);
+        MembershipLock::forEntity($membershipable, function () use ($model, $ownerRoles, $ownerRole, $membershipable, $newOwner, $actor): void {
+            $newOwnerMembership = $model::query()
+                ->forMember($newOwner)
+                ->forMembershipable($membershipable)
+                ->lockForUpdate()
+                ->first() ?? throw new MembershipNotFoundException;
 
-        if (! $newOwnerMembership) {
-            throw new MembershipNotFoundException;
-        }
+            $previousOwnerMemberships = $model::query()
+                ->forMembershipable($membershipable)
+                ->whereIn('role', $ownerRoles)
+                ->whereKeyNot($newOwnerMembership->getKey())
+                ->orderBy($newOwnerMembership->getKeyName())
+                ->lockForUpdate()
+                ->get();
 
-        $currentOwnerMembership = $model::query()
-            ->where('membershipable_type', $membershipable->getMorphClass())
-            ->where('membershipable_id', $membershipable->getKey())
-            ->whereIn('role', $ownerRoles)
-            ->oldest()
-            ->first();
+            if ($previousOwnerMemberships->isEmpty()) {
+                if (in_array($newOwnerMembership->role, $ownerRoles, true)) {
+                    throw CannotTransferOwnershipException::toCurrentOwner();
+                }
 
-        if ($currentOwnerMembership?->is($newOwnerMembership)) {
-            throw CannotTransferOwnershipException::toCurrentOwner();
-        }
+                $newOwnerMembership->update(['role' => $ownerRole]);
+                OwnershipTransferred::dispatch($newOwnerMembership, $newOwnerMembership, $actor);
 
-        $demoteToRole = $currentOwnerMembership ? $this->demotionRole($ownerRoles) : null;
+                return;
+            }
 
-        DB::beginTransaction();
+            $demoteToRole = $this->demotionRole($ownerRoles);
 
-        try {
-            if ($currentOwnerMembership) {
-                $currentOwnerMembership->update(['role' => $demoteToRole]);
+            foreach ($previousOwnerMemberships as $previousOwnerMembership) {
+                $previousOwnerMembership->update(['role' => $demoteToRole]);
             }
 
             $newOwnerMembership->update(['role' => $ownerRole]);
 
-            $this->findMembership->forget($newOwner, $membershipable);
-
-            if ($currentOwnerMembership) {
-                $this->findMembership->forget($currentOwnerMembership->member, $membershipable);
+            foreach ($previousOwnerMemberships as $previousOwnerMembership) {
+                OwnershipTransferred::dispatch($previousOwnerMembership, $newOwnerMembership, $actor);
             }
-
-            OwnershipTransferred::dispatch(
-                $currentOwnerMembership ?? $newOwnerMembership,
-                $newOwnerMembership,
-                $actor,
-            );
-
-            DB::commit();
-        } catch (\Throwable $e) {
-            DB::rollBack();
-
-            throw $e;
-        }
+        });
     }
 
     /**

@@ -16,22 +16,27 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        php: ['8.3', '8.4']
-        laravel: ['11.*', '12.*', '13.*']
+        php: ['8.3', '8.4', '8.5']
+        laravel: ['12.*', '13.*']
         stability: ['prefer-lowest', 'prefer-stable']
+        exclude:
+          # Laravel 12 gained PHP 8.5 support mid-series: its lowest releases
+          # never claimed to run on it.
+          - php: '8.5'
+            laravel: '12.*'
+            stability: 'prefer-lowest'
+        # Testbench's major selects Laravel's, so require stays as published.
         include:
-          - laravel: '11.*'
-            testbench: '9.*'
-            pest: '^3.0'
-            pest_plugin: '^3.0'
           - laravel: '12.*'
             testbench: '10.*'
             pest: '^3.0'
-            pest_plugin: '^3.0'
           - laravel: '13.*'
             testbench: '11.*'
             pest: '^4.0'
-            pest_plugin: '^4.0'
+          # Pest 3 is not tested upstream on PHP 8.5.
+          - php: '8.5'
+            laravel: '12.*'
+            pest: '^4.0'
 
     name: PHP ${{ matrix.php }} - Laravel ${{ matrix.laravel }} - ${{ matrix.stability }}
 
@@ -45,21 +50,132 @@ jobs:
           extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, sqlite, pdo_sqlite, openssl
           coverage: none
 
+      # Composer skips releases under a security advisory, and the lowest
+      # Laravel releases have some: without this, prefer-lowest would quietly
+      # install the first unaffected release instead of the declared bound.
+      - name: Allow advisories when resolving the lowest bounds
+        if: matrix.stability == 'prefer-lowest'
+        run: composer config policy.advisories.block false
+
+      # Analysis runs on prefer-stable only, and Larastan's own Laravel
+      # requirement would otherwise lift the lowest bound under test.
+      - name: Leave the analysis tools out of the lowest bounds
+        if: matrix.stability == 'prefer-lowest'
+        run: composer remove --dev larastan/larastan phpstan/phpstan --no-update
+
       - name: Install dependencies
         run: |
-          composer config policy.advisories.block false
-          composer require "laravel/framework:${{ matrix.laravel }}" "orchestra/testbench:${{ matrix.testbench }}" "pestphp/pest:${{ matrix.pest }}" "pestphp/pest-plugin-laravel:${{ matrix.pest_plugin }}" --no-interaction --no-update --dev
-          # --prefer-stable is always passed: three packages declare
-          # minimum-stability: dev, and --prefer-lowest alone would resolve
-          # to dev releases instead of the real lower bound.
+          composer require "orchestra/testbench:${{ matrix.testbench }}" "pestphp/pest:${{ matrix.pest }}" --no-interaction --no-update --dev
           composer update --${{ matrix.stability }} --prefer-stable --no-interaction
 
       - name: Run tests
         run: vendor/bin/pest
 
-  quality:
+      # Larastan reads the installed framework's types: a pass on one Laravel
+      # major says nothing about the other.
+      - name: Run PHPStan
+        if: matrix.stability == 'prefer-stable'
+        run: composer analyse
+
+  # SQLite serialises every write transaction, so the tests job cannot tell
+  # whether the membership row locks hold. These run the race tests on
+  # engines with row locks.
+  concurrency-mysql:
     runs-on: ubuntu-latest
-    name: Static analysis & code style
+    timeout-minutes: 10
+    name: Concurrency on MySQL
+
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: membership
+          MYSQL_DATABASE: membership
+          MYSQL_USER: membership
+          MYSQL_PASSWORD: membership
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --silent"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, pdo_mysql, openssl
+          coverage: none
+
+      - name: Install dependencies
+        run: |
+          composer require "orchestra/testbench:11.*" "pestphp/pest:^4.0" --no-interaction --no-update --dev
+          composer update --prefer-stable --no-interaction
+
+      # The test skips itself without pcntl or a driver, which would hide the lock.
+      - name: Run the concurrency test
+        env:
+          MEMBERSHIP_TEST_DRIVER: mysql
+          MEMBERSHIP_TEST_HOST: 127.0.0.1
+          MEMBERSHIP_TEST_PORT: 3306
+          MEMBERSHIP_TEST_DATABASE: membership
+          MEMBERSHIP_TEST_USERNAME: membership
+          MEMBERSHIP_TEST_PASSWORD: membership
+        run: vendor/bin/pest tests/Feature/ConcurrencyTest.php --fail-on-skipped
+
+  concurrency-postgres:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    name: Concurrency on PostgreSQL
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: membership
+          POSTGRES_PASSWORD: membership
+          POSTGRES_DB: membership
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd=pg_isready
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          extensions: dom, curl, libxml, mbstring, zip, pcntl, pdo, pdo_pgsql, openssl
+          coverage: none
+
+      - name: Install dependencies
+        run: |
+          composer require "orchestra/testbench:11.*" "pestphp/pest:^4.0" --no-interaction --no-update --dev
+          composer update --prefer-stable --no-interaction
+
+      # The test skips itself without pcntl or a driver, which would hide the lock.
+      - name: Run the concurrency test
+        env:
+          MEMBERSHIP_TEST_DRIVER: pgsql
+          MEMBERSHIP_TEST_HOST: 127.0.0.1
+          MEMBERSHIP_TEST_PORT: 5432
+          MEMBERSHIP_TEST_DATABASE: membership
+          MEMBERSHIP_TEST_USERNAME: membership
+          MEMBERSHIP_TEST_PASSWORD: membership
+        run: vendor/bin/pest tests/Feature/ConcurrencyTest.php --fail-on-skipped
+
+  code-style:
+    runs-on: ubuntu-latest
+    name: Code style
 
     steps:
       - uses: actions/checkout@v7
@@ -75,6 +191,3 @@ jobs:
 
       - name: Run Pint
         run: vendor/bin/pint --test
-
-      - name: Run PHPStan
-        run: vendor/bin/phpstan analyse

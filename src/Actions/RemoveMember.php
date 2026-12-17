@@ -5,18 +5,17 @@ declare(strict_types=1);
 namespace Vimatech\Membership\Actions;
 
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\DB;
 use Vimatech\Membership\Events\MemberRemoved;
 use Vimatech\Membership\Exceptions\MembershipNotFoundException;
 use Vimatech\Membership\Models\Membership;
-use Vimatech\Membership\Queries\FindMembership;
+use Vimatech\Membership\Support\MembershipLock;
 
 final class RemoveMember
 {
     public function __construct(
         private readonly EnsureNotLastOwner $ensureNotLastOwner,
         private readonly EnsureNotLastAdmin $ensureNotLastAdmin,
-        private readonly FindMembership $findMembership,
+        private readonly EnsureActorRankAllows $ensureActorRankAllows,
     ) {}
 
     public function execute(
@@ -24,36 +23,26 @@ final class RemoveMember
         Model $member,
         ?Model $actor = null,
     ): bool {
-        $model = config('membership.models.membership', Membership::class);
+        $model = Membership::configuredClass();
 
-        $membership = $model::query()
-            ->forMember($member)
-            ->forMembershipable($membershipable)
-            ->first();
+        return MembershipLock::forEntity($membershipable, function () use ($model, $membershipable, $member, $actor): bool {
+            $this->ensureActorRankAllows->ensureActorIsMember($membershipable, $actor);
 
-        if (! $membership) {
-            throw new MembershipNotFoundException;
-        }
+            $membership = $model::query()
+                ->forMember($member)
+                ->forMembershipable($membershipable)
+                ->lockForUpdate()
+                ->first() ?? throw new MembershipNotFoundException;
 
-        $this->ensureNotLastOwner->execute($membership);
-        $this->ensureNotLastAdmin->execute($membership);
+            $this->ensureActorRankAllows->removal($membership, $actor);
+            $this->ensureNotLastOwner->execute($membership);
+            $this->ensureNotLastAdmin->execute($membership);
 
-        DB::beginTransaction();
-
-        try {
-            $deleted = $membership->delete();
-
-            $this->findMembership->forget($member, $membershipable);
+            $deleted = (bool) $membership->delete();
 
             MemberRemoved::dispatch($membership, $actor);
 
-            DB::commit();
-        } catch (\Throwable $e) {
-            DB::rollBack();
-
-            throw $e;
-        }
-
-        return (bool) $deleted;
+            return $deleted;
+        });
     }
 }

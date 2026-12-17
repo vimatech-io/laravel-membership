@@ -20,7 +20,7 @@ final class FindMembership
             return $this->cache[$key];
         }
 
-        $model = config('membership.models.membership', Membership::class);
+        $model = Membership::configuredClass();
 
         return $this->cache[$key] = $model::query()
             ->forMember($member)
@@ -28,9 +28,24 @@ final class FindMembership
             ->first();
     }
 
+    /**
+     * @deprecated 1.2.0 The model clears its own entry when written. Will be removed in 2.0.0.
+     */
     public function forget(Model $member, Model $membershipable): void
     {
         unset($this->cache[$this->cacheKey($member, $membershipable)]);
+    }
+
+    public function forgetMembership(Membership $membership): void
+    {
+        foreach ([$membership->getRawOriginal(), $membership->getAttributes()] as $row) {
+            unset($this->cache[$this->key(
+                $row['member_type'] ?? '',
+                $row['member_id'] ?? '',
+                $row['membershipable_type'] ?? '',
+                $row['membershipable_id'] ?? '',
+            )]);
+        }
     }
 
     public function flush(): void
@@ -40,7 +55,11 @@ final class FindMembership
 
     private function cacheKey(Model $member, Model $membershipable): string
     {
-        return $member->getMorphClass().':'.$member->getKey()
-            .'|'.$membershipable->getMorphClass().':'.$membershipable->getKey();
+        return $this->key($member->getMorphClass(), $member->getKey(), $membershipable->getMorphClass(), $membershipable->getKey());
+    }
+
+    private function key(string $memberType, int|string $memberId, string $membershipableType, int|string $membershipableId): string
+    {
+        return $memberType.':'.$memberId.'|'.$membershipableType.':'.$membershipableId;
     }
 }

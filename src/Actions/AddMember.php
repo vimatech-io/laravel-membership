@@ -6,18 +6,19 @@ namespace Vimatech\Membership\Actions;
 
 use BackedEnum;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Vimatech\Membership\Events\MemberAdded;
 use Vimatech\Membership\Exceptions\AlreadyMemberException;
 use Vimatech\Membership\Models\Membership;
-use Vimatech\Membership\Queries\FindMembership;
+use Vimatech\Membership\Support\MembershipLock;
 use Vimatech\Membership\Support\RoleComparator;
 
 final class AddMember
 {
     public function __construct(
         private readonly RoleComparator $roleComparator,
-        private readonly FindMembership $findMembership,
+        private readonly EnsureActorRankAllows $ensureActorRankAllows,
+        private readonly EnsureSingleOwner $ensureSingleOwner,
     ) {}
 
     /**
@@ -31,43 +32,47 @@ final class AddMember
         array $metadata = [],
         ?Model $actor = null,
     ): Membership {
-        $model = config('membership.models.membership', Membership::class);
+        $model = Membership::configuredClass();
 
-        $exists = $model::query()
-            ->forMember($member)
-            ->forMembershipable($membershipable)
-            ->exists();
+        return MembershipLock::forEntity($membershipable, function () use ($model, $membershipable, $member, $role, $invitedBy, $metadata, $actor): Membership {
+            $this->ensureActorRankAllows->addition($membershipable, $role, $actor);
 
-        if ($exists) {
-            throw new AlreadyMemberException;
-        }
+            $existing = $model::query()
+                ->withoutGlobalScope(SoftDeletingScope::class)
+                ->forMember($member)
+                ->forMembershipable($membershipable)
+                ->first();
+            $existing = $existing ? MembershipLock::current($existing) : null;
 
-        DB::beginTransaction();
+            if ($existing && ! $existing->trashed()) {
+                throw new AlreadyMemberException;
+            }
 
-        try {
-            $membership = $model::create([
-                'member_type' => $member->getMorphClass(),
-                'member_id' => $member->getKey(),
-                'membershipable_type' => $membershipable->getMorphClass(),
-                'membershipable_id' => $membershipable->getKey(),
+            $attributes = [
                 'role' => $this->roleComparator->normalize($role),
                 'joined_at' => now(),
                 'invited_by_type' => $invitedBy?->getMorphClass(),
                 'invited_by_id' => $invitedBy?->getKey(),
                 'metadata' => $metadata ?: null,
+            ];
+
+            $this->ensureSingleOwner->execute($membershipable, $attributes['role']);
+
+            $membership = $existing?->fill($attributes) ?? new $model([
+                'member_type' => $member->getMorphClass(),
+                'member_id' => $member->getKey(),
+                'membershipable_type' => $membershipable->getMorphClass(),
+                'membershipable_id' => $membershipable->getKey(),
+                ...$attributes,
             ]);
 
-            $this->findMembership->forget($member, $membershipable);
+            $added = $existing ? $membership->restore() : $membership->save();
 
-            MemberAdded::dispatch($membership, $actor);
+            if ($added) {
+                MemberAdded::dispatch($membership, $actor);
+            }
 
-            DB::commit();
-        } catch (\Throwable $e) {
-            DB::rollBack();
-
-            throw $e;
-        }
-
-        return $membership;
+            return $membership;
+        });
     }
 }

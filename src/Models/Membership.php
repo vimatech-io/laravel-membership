@@ -10,6 +10,9 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Database\Eloquent\SoftDeletingScope;
 use Illuminate\Support\Carbon;
+use InvalidArgumentException;
+use Vimatech\Membership\Queries\FindMembership;
+use Vimatech\Membership\Support\RoleComparator;
 
 /**
  * @property int $id
@@ -49,16 +52,36 @@ class Membership extends Model
         'metadata' => 'array',
     ];
 
+    /**
+     * @return class-string<Membership>
+     */
+    public static function configuredClass(): string
+    {
+        $class = config('membership.models.membership', Membership::class);
+
+        if (! is_string($class) || ! is_a($class, Membership::class, true)) {
+            throw new InvalidArgumentException('membership.models.membership must name '.Membership::class.' or a class that extends it.');
+        }
+
+        return $class;
+    }
+
     public function getTable(): string
     {
         return config('membership.tables.memberships', 'memberships');
     }
 
-    protected static function booted(): void
+    /** Registered in boot(), not booted(), so that a subclass overriding booted() without calling its parent keeps them. */
+    protected static function boot(): void
     {
+        parent::boot();
+
         if (config('membership.soft_deletes', false)) {
             static::addGlobalScope(new SoftDeletingScope);
         }
+
+        static::saved(fn (Membership $membership) => app(FindMembership::class)->forgetMembership($membership));
+        static::deleted(fn (Membership $membership) => app(FindMembership::class)->forgetMembership($membership));
     }
 
     protected function performDeleteOnModel(): void
@@ -114,7 +137,7 @@ class Membership extends Model
 
     protected function runSoftDelete(): void
     {
-        $query = $this->setKeysForSaveQuery($this->newModelQuery());
+        $query = $this->setKeysForSaveQuery(static::on($this->getConnectionName())->withoutGlobalScopes());
 
         $time = $this->freshTimestamp();
         $columns = [$this->getDeletedAtColumn() => $this->fromDateTime($time)];
@@ -131,6 +154,12 @@ class Membership extends Model
         $this->syncOriginalAttributes(array_keys($columns));
 
         $this->fireModelEvent('trashed', false);
+    }
+
+    public function isHeldBy(Model $member): bool
+    {
+        return $this->member_type === $member->getMorphClass()
+            && (string) $this->member_id === (string) $member->getKey();
     }
 
     // Relations
@@ -174,7 +203,7 @@ class Membership extends Model
     /** @param Builder<static> $query */
     public function scopeWithRole(Builder $query, string|BackedEnum $role): void
     {
-        $query->where('role', $role instanceof BackedEnum ? $role->value : $role);
+        $query->where('role', app(RoleComparator::class)->normalize($role));
     }
 
     /**
@@ -184,7 +213,7 @@ class Membership extends Model
     public function scopeWithAnyRole(Builder $query, array $roles): void
     {
         $normalized = array_map(
-            fn (string|BackedEnum $role) => $role instanceof BackedEnum ? $role->value : $role,
+            app(RoleComparator::class)->normalize(...),
             $roles
         );
 

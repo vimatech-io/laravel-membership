@@ -17,11 +17,12 @@ use Vimatech\Membership\Support\RoleComparator;
  */
 trait HasMemberships
 {
+    /**
+     * @return MorphMany<Membership, $this>
+     */
     public function memberships(): MorphMany
     {
-        $model = config('membership.models.membership', Membership::class);
-
-        return $this->morphMany($model, 'member');
+        return $this->morphMany(Membership::configuredClass(), 'member');
     }
 
     public function isMemberOf(Model $membershipable): bool
@@ -42,11 +43,14 @@ trait HasMemberships
             return false;
         }
 
-        $normalized = $role instanceof BackedEnum ? $role->value : $role;
+        $normalized = app(RoleComparator::class)->normalize($role);
 
         return $membership->role === $normalized;
     }
 
+    /**
+     * @param  array<int, string|BackedEnum>  $roles
+     */
     public function hasAnyRole(Model $membershipable, array $roles): bool
     {
         $membership = app(FindMembership::class)->execute($this, $membershipable);
@@ -56,7 +60,7 @@ trait HasMemberships
         }
 
         $normalized = array_map(
-            fn (string|BackedEnum $role) => $role instanceof BackedEnum ? $role->value : $role,
+            app(RoleComparator::class)->normalize(...),
             $roles
         );
 
@@ -74,6 +78,9 @@ trait HasMemberships
         return app(RoleComparator::class)->isAtLeast($membership->role, $role);
     }
 
+    /**
+     * @return Collection<int, Model>
+     */
     public function membershipables(?string $type = null): Collection
     {
         $query = $this->memberships()->with('membershipable');
@@ -85,11 +92,17 @@ trait HasMemberships
         return $query->get()->pluck('membershipable');
     }
 
+    /**
+     * @return MorphMany<Membership, $this>
+     */
     public function ownedMemberships(): MorphMany
     {
         return $this->memberships()->owners();
     }
 
+    /**
+     * @return MorphMany<Membership, $this>
+     */
     public function adminMemberships(): MorphMany
     {
         return $this->memberships()->admins();

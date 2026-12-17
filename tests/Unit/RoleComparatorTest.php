@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Vimatech\Membership\Exceptions\UnsupportedRoleHierarchyException;
 use Vimatech\Membership\Support\RoleComparator;
+use Vimatech\Membership\Tests\Fixtures\CompactRole;
 use Vimatech\Membership\Tests\Fixtures\OrganizationRole;
 
 beforeEach(function () {
@@ -36,6 +37,19 @@ it('checks isAtLeast correctly with enums', function () {
         ->and($this->comparator->isAtLeast(OrganizationRole::Admin, OrganizationRole::Owner))->toBeFalse()
         ->and($this->comparator->isAtLeast(OrganizationRole::Admin, OrganizationRole::Admin))->toBeTrue();
 });
+
+it('ranks a stored role with the levels of the enum it is compared to', function () {
+    expect($this->comparator->isAtLeast('member', CompactRole::Admin))->toBeFalse()
+        ->and($this->comparator->isAtLeast('admin', CompactRole::Admin))->toBeTrue()
+        ->and($this->comparator->isAtLeast(CompactRole::Member, 'admin'))->toBeFalse()
+        ->and($this->comparator->isAtLeast(CompactRole::Owner, 'admin'))->toBeTrue();
+});
+
+it('refuses to rank a stored role that the compared enum does not declare', function () {
+    config()->set('membership.roles.billing', 500);
+
+    $this->comparator->isAtLeast('billing', CompactRole::Member);
+})->throws(UnsupportedRoleHierarchyException::class);
 
 it('throws UnsupportedRoleHierarchyException for unknown roles', function () {
     $this->comparator->isAtLeast('unknown_role', 'another_unknown');

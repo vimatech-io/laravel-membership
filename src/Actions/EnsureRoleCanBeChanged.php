@@ -6,7 +6,6 @@ namespace Vimatech\Membership\Actions;
 
 use BackedEnum;
 use Illuminate\Database\Eloquent\Model;
-use Vimatech\Membership\Exceptions\RoleEscalationException;
 use Vimatech\Membership\Exceptions\SelfDemotionException;
 use Vimatech\Membership\Models\Membership;
 use Vimatech\Membership\Support\RoleComparator;
@@ -15,6 +14,7 @@ final class EnsureRoleCanBeChanged
 {
     public function __construct(
         private readonly RoleComparator $roleComparator,
+        private readonly EnsureActorRankAllows $ensureActorRankAllows,
     ) {}
 
     public function execute(Membership $membership, string|BackedEnum $newRole, ?Model $actor = null): void
@@ -24,7 +24,7 @@ final class EnsureRoleCanBeChanged
         }
 
         $this->checkSelfDemotion($membership, $newRole, $actor);
-        $this->checkRoleEscalation($membership, $newRole, $actor);
+        $this->ensureActorRankAllows->roleChange($membership, $newRole, $actor);
     }
 
     private function checkSelfDemotion(Membership $membership, string|BackedEnum $newRole, Model $actor): void
@@ -33,39 +33,12 @@ final class EnsureRoleCanBeChanged
             return;
         }
 
-        $isSelf = $membership->member_type === $actor->getMorphClass()
-            && $membership->member_id == $actor->getKey();
-
-        if (! $isSelf) {
+        if (! $membership->isHeldBy($actor)) {
             return;
         }
 
         if (! $this->roleComparator->isAtLeast($newRole, $membership->role)) {
             throw new SelfDemotionException;
-        }
-    }
-
-    private function checkRoleEscalation(Membership $membership, string|BackedEnum $newRole, Model $actor): void
-    {
-        if (! config('membership.guards.prevent_role_escalation', false)) {
-            return;
-        }
-
-        $model = config('membership.models.membership', Membership::class);
-
-        $actorMembership = $model::query()
-            ->where('member_type', $actor->getMorphClass())
-            ->where('member_id', $actor->getKey())
-            ->where('membershipable_type', $membership->membershipable_type)
-            ->where('membershipable_id', $membership->membershipable_id)
-            ->first();
-
-        if (! $actorMembership) {
-            return;
-        }
-
-        if (! $this->roleComparator->isAtLeast($actorMembership->role, $newRole)) {
-            throw new RoleEscalationException;
         }
     }
 }

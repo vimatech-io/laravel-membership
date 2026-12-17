@@ -8,11 +8,11 @@
 
 ## Reporting a Vulnerability
 
-If you discover a security vulnerability within Laravel Membership, please send an email to **hello@adelzemzemi.com**.
+If you find a security vulnerability in Laravel Membership, email **hello@adelzemzemi.com**.
 
 **Please do not report security vulnerabilities through public GitHub issues.**
 
-Every report is read and taken seriously.
+Every report is read.
 
 ## What to include
 
@@ -23,14 +23,14 @@ Every report is read and taken seriously.
 
 ## Response timeline
 
-This package is maintained on a best-effort basis. The timings below are targets, not guarantees.
+This package is maintained on a best-effort basis. These timings are targets, not guarantees.
 
 - **Acknowledgement:** we aim to acknowledge your report within 5 business days.
 - **Initial assessment:** we aim to share a first assessment within 10 business days of acknowledgement.
-- **Fix release:** prioritised according to severity. We will keep you informed of progress.
+- **Fix release:** timing depends on severity. We will keep you posted.
 
-If you have not received an acknowledgement after 10 business days, please send a follow-up email to the same address.
+If you have not received an acknowledgement after 10 business days, send a follow-up to the same address.
 
 ## Disclosure policy
 
-We follow coordinated disclosure. Please give us a reasonable opportunity to release a fix before any public disclosure, and we will agree the timing with you.
+We follow coordinated disclosure. Please give us time to release a fix before you go public. We will agree the date with you.

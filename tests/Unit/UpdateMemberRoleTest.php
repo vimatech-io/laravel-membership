@@ -42,3 +42,23 @@ it('returns same membership if role unchanged', function () {
 
     expect($membership->role)->toBe('admin');
 });
+
+it('moves the only owner to another owner role', function () {
+    config()->set('membership.owner_roles', ['owner', 'founder']);
+    $this->addMember->execute($this->organization, $this->user, OrganizationRole::Owner);
+
+    $membership = $this->updateRole->execute($this->organization, $this->user, 'founder');
+
+    expect($membership->role)->toBe('founder');
+});
+
+it('moves the only admin to another admin role', function () {
+    config()->set('membership.guards.prevent_removing_last_admin', true);
+    config()->set('membership.admin_roles', ['admin', 'manager']);
+    $this->addMember->execute($this->organization, User::create(['name' => 'Owner']), OrganizationRole::Owner);
+    $this->addMember->execute($this->organization, $this->user, OrganizationRole::Admin);
+
+    $membership = $this->updateRole->execute($this->organization, $this->user, 'manager');
+
+    expect($membership->role)->toBe('manager');
+});
